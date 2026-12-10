@@ -24,7 +24,7 @@ sealed interface RootStatus {
 sealed interface OptStatus {
     data object Off : OptStatus
     data object Starting : OptStatus
-    data object On : OptStatus
+    data class On(val message: String) : OptStatus
     data class Failed(val reason: String) : OptStatus
 }
 

@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // if the app died or the phone rebooted while optimizing, put the phone back the way it was
+        // clean up after the first version of optimization mode if it was cut short
         if (!TetherState.running.value && Optimizer.hasLeftover(this)) Thread { Optimizer.restoreLeftover(this) }.start()
         setContent {
             val dark = isSystemInDarkTheme()
@@ -170,12 +170,6 @@ private fun AppRoot() {
     var cfg by remember { mutableStateOf(store.load()) }
     fun update(c: Config) { cfg = c; store.save(c) }
     var screen by remember { mutableStateOf(Screen.Home) }
-    // While optimizing, pin the screen to this app so nothing else can be opened (Android shows its pinning prompt).
-    val optimizing by TetherState.optimize.collectAsState()
-    LaunchedEffect(optimizing is OptStatus.On) {
-        val act = generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<android.app.Activity>().firstOrNull() ?: return@LaunchedEffect
-        runCatching { if (optimizing is OptStatus.On) act.startLockTask() else act.stopLockTask() }
-    }
     // Predictive back: while the user drags the back gesture the screen shrinks, slides away from the swiped edge and rounds off.
     // Letting go commits (Home appears as the screen grows back); cancelling springs it back.
     val back = remember { Animatable(0f) }
@@ -442,7 +436,8 @@ private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: ()
                         !running -> Text("Tap to start sharing", style = MaterialTheme.typography.bodyLarge, color = muted, maxLines = 1)
                     }
                 }
-                val rootLine = if (running && cfg.root) when (val r = rootState) {
+                val optLine = (optState as? OptStatus.On)?.message
+                val rootLine = if (running && optLine != null) optLine else if (running && cfg.root) when (val r = rootState) {
                     is RootStatus.Failed -> "Root mode failed. Turn it off to go on without it."
                     is RootStatus.Waiting -> r.reason
                     RootStatus.Starting -> "Setting up root mode…"
@@ -581,7 +576,7 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.surfaceVariant)
             ToggleRow(Icons.Rounded.SwapVert, "Mobile data only", "Never use Wi-Fi as the source", cfg.cellular, !running) { update(cfg.copy(cellular = it)) }
             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.surfaceVariant)
-            ToggleRow(Icons.Rounded.Speed, "Optimization mode", "Stops other apps while sharing, locks the screen to this app. Needs root.", cfg.optimize, !running) { update(cfg.copy(optimize = it)) }
+            ToggleRow(Icons.Rounded.Speed, "Optimization mode", "Ping first while someone games, full speed for downloads. Needs Root mode.", cfg.optimize, !running) { update(cfg.copy(optimize = it)) }
             Spacer(Modifier.height(4.dp))
         }
 

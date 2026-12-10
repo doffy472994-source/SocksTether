@@ -4,14 +4,11 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class OptimizeTest {
-    private val pkg = "dev.itsricky.sockstether"
-
     @Test
     fun snapshotParsesTheApplyOutput() {
         val s = Optimize.Snapshot.parse("SNAP_BT=1\nSNAP_LP=null\nSNAP_RB=0\nSWEPT")
@@ -35,23 +32,8 @@ class OptimizeTest {
     }
 
     @Test
-    fun applyKeepsOwnAppAndNeverTouchesSystemUi() {
-        val a = Optimize.applyScript(pkg)
-        assertTrue("KEEP=\" $pkg \"" in a)
-        assertTrue("pm list packages -3" in a)
-        assertFalse("systemui" in a.lowercase())
-        assertFalse("pm disable" in a)
-    }
-
-    @Test
-    fun rejectsShellInjectionInPackageName() {
-        assertFailsWith<IllegalArgumentException> { Optimize.applyScript("a.b\"; rm -rf / #") }
-    }
-
-    @Test
     fun scriptsAreValidShellSyntax() {
         for ((name, body) in listOf(
-            "apply" to Optimize.applyScript(pkg), "sweep" to Optimize.sweepScript(pkg),
             "restore" to Optimize.restoreScript(Optimize.Snapshot("1", "0", "1")),
         )) {
             val f = File.createTempFile("st-opt-$name", ".sh").apply { writeText(body); deleteOnExit() }

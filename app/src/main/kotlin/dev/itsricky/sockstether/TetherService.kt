@@ -23,7 +23,7 @@ class TetherService : Service() {
     private var cellular: CellularOutbound? = null
     private var hotspot: HotspotController? = null
     private var root: RootTether? = null
-    private var optimizer: Optimizer? = null
+    private var qos: QosEngine? = null
     private var wake: PowerManager.WakeLock? = null
     private var cfg = Config()
     private val handler = Handler(Looper.getMainLooper())
@@ -95,11 +95,18 @@ class TetherService : Service() {
                             TetherState.log("Hotspot up: ${st.ssid}")
                             handler.removeCallbacks(clientPoll)
                             handler.post(clientPoll)
-                            if (cfg.optimize && optimizer == null) {
-                                optimizer = Optimizer(this).also { o -> o.start { os -> TetherState.optimize.value = os; refreshNotification() } }
+                            if (cfg.optimize && !cfg.root) {
+                                TetherState.optimize.value = OptStatus.Failed("Optimization mode works on top of Root mode. Turn Root mode on, or turn Optimization off.")
                             }
                             if (cfg.root && root == null) {
-                                root = RootTether(this, cfg.cellular) { rs -> TetherState.root.value = rs; refreshNotification() }
+                                root = RootTether(this, cfg.cellular) { rs ->
+                                    TetherState.root.value = rs
+                                    if (cfg.optimize) when (rs) {
+                                        is RootStatus.On -> startQos(st.iface, rs.upstream)
+                                        else -> {}
+                                    }
+                                    refreshNotification()
+                                }
                                     .also { r -> r.start(st.iface) }
                             }
                         }
@@ -112,6 +119,15 @@ class TetherService : Service() {
         } else {
             TetherState.hotspot.value = HotspotStatus.Off
         }
+    }
+
+    /** (Re)starts optimization when root mode comes up, or when the upstream interface changes. */
+    private fun startQos(clientIface: String?, outIface: String) {
+        if (clientIface == null) return
+        val cur = qos
+        if (cur != null && cur.clientIface == clientIface && cur.outIface == outIface) return
+        runCatching { cur?.stop() }
+        qos = QosEngine(clientIface, outIface) { os -> TetherState.optimize.value = os; refreshNotification() }.also { it.start() }
     }
 
     private fun refreshNotification() {
@@ -128,11 +144,11 @@ class TetherService : Service() {
         TetherState.clients.value = 0
         runCatching { server?.stop() }
         runCatching { root?.stop() }
-        runCatching { optimizer?.stop() }
+        runCatching { qos?.stop() }
         runCatching { hotspot?.stop() }
         runCatching { cellular?.close() }
         runCatching { wake?.takeIf { it.isHeld }?.release() }
-        server = null; hotspot = null; root = null; optimizer = null; cellular = null; wake = null
+        server = null; hotspot = null; root = null; qos = null; cellular = null; wake = null
         TetherState.server = null
         TetherState.running.value = false
         TetherState.hotspot.value = HotspotStatus.Off

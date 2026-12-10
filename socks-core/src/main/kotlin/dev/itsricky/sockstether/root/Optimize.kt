@@ -1,15 +1,9 @@
 package dev.itsricky.sockstether.root
 
 /**
- * Pure logic for "optimization mode": while the hotspot is up, a rooted phone stops everything that
- * is not needed to keep the hotspot running. It only uses switches that are fully reversible and
- * survive no reboot surprises:
- *  - Data Saver on (apps can't use mobile data in the background; tethered traffic is unaffected),
- *  - Battery Saver on,
- *  - Bluetooth off,
- *  - every user-installed app is force-stopped, except this app, the keyboard, the dialer, SMS and the launcher.
- * Before anything is changed the previous values are captured, so [restoreScript] puts them back exactly.
- * It never touches SystemUI, the radios the hotspot needs, or system apps.
+ * Only used to clean up after the first version of optimization mode (which force-stopped apps and turned on
+ * Data Saver, Battery Saver and Bluetooth-off). A phone that ran that version and then crashed or rebooted gets
+ * its old settings back the next time the app opens. The mode itself is now [Qos].
  */
 object Optimize {
     private val PKG = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
@@ -37,37 +31,6 @@ object Optimize {
             }
         }
     }
-
-    /** Force-stops user apps except the ones that must keep working. Safe to repeat. */
-    fun sweepScript(ownPackage: String): String {
-        require(PKG.matches(ownPackage)) { "bad package" }
-        return """
-KEEP=" $ownPackage "
-IME=${'$'}(settings get secure default_input_method 2>/dev/null | cut -d/ -f1)
-KEEP="${'$'}KEEP${'$'}IME "
-for R in DIALER SMS HOME; do
-  H=${'$'}(cmd role get-role-holders --user 0 android.app.role.${'$'}R 2>/dev/null | tr ',\r\n' '   ')
-  KEEP="${'$'}KEEP${'$'}H "
-done
-for P in ${'$'}(pm list packages -3 2>/dev/null | sed 's/^package://'); do
-  case "${'$'}KEEP" in
-    *" ${'$'}P "*) ;;
-    *) am force-stop "${'$'}P" >/dev/null 2>&1 ;;
-  esac
-done
-echo SWEPT
-""".trimStart()
-    }
-
-    /** Captures the current settings (prints `SNAP_*=`), then applies the optimizations. */
-    fun applyScript(ownPackage: String): String = """
-echo "SNAP_BT=${'$'}(settings get global bluetooth_on 2>/dev/null)"
-echo "SNAP_LP=${'$'}(settings get global low_power 2>/dev/null)"
-echo "SNAP_RB=${'$'}(cmd netpolicy get restrict-background 2>/dev/null | grep -qi enabled && echo 1 || echo 0)"
-cmd netpolicy set restrict-background true >/dev/null 2>&1
-settings put global low_power 1 >/dev/null 2>&1
-svc bluetooth disable >/dev/null 2>&1
-""".trimStart() + sweepScript(ownPackage)
 
     fun restoreScript(s: Snapshot): String = buildString {
         if (s.dataSaver == "0") appendLine("cmd netpolicy set restrict-background false >/dev/null 2>&1")
