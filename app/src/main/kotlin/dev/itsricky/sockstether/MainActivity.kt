@@ -239,6 +239,27 @@ internal fun Section(title: String, content: @Composable ColumnScope.() -> Unit)
     }
 }
 
+/** A square on/off tile: the three modes sit side by side so they take one short row. */
+@Composable
+private fun ModeTile(icon: ImageVector, label: String, checked: Boolean, enabled: Boolean, modifier: Modifier, onChange: (Boolean) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val bg by animateColorAsState(if (checked) scheme.primaryContainer else scheme.surfaceVariant, tween(300), label = "tileBg")
+    val fg by animateColorAsState(if (checked) scheme.onPrimaryContainer else scheme.onSurfaceVariant, tween(300), label = "tileFg")
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val press by animateFloatAsState(if (pressed) 0.94f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium), label = "tilePress")
+    Column(
+        modifier.height(96.dp).graphicsLayer { scaleX = press; scaleY = press }.alpha(if (enabled) 1f else 0.6f)
+            .clip(RoundedCornerShape(24.dp)).background(bg)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, interactionSource = source, indication = LocalIndication.current, onValueChange = onChange),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        IconBadge(icon, checked)
+        Spacer(Modifier.height(8.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
+    }
+}
+
 @Composable
 private fun IconBadge(icon: ImageVector, active: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
@@ -476,15 +497,13 @@ private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: ()
         } }
 
         // options
-        Reveal(2) { SurfaceCard {
-            Spacer(Modifier.height(4.dp))
-            ToggleRow(Icons.Rounded.Bolt, "Root mode", "Normal internet, no proxy", cfg.root, !running) { update(cfg.copy(root = it)) }
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.surfaceVariant)
-            ToggleRow(Icons.Rounded.SwapVert, "Mobile data only", "Never use Wi-Fi as the source", cfg.cellular, !running) { update(cfg.copy(cellular = it)) }
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.surfaceVariant)
-            ToggleRow(Icons.Rounded.Speed, "Optimization mode", "Only SocksTether runs. Needs root", cfg.optimize, !running) { update(cfg.copy(optimize = it)) }
-            Spacer(Modifier.height(4.dp))
-        } }
+        Reveal(2) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ModeTile(Icons.Rounded.Bolt, "Root", cfg.root, !running, Modifier.weight(1f)) { update(cfg.copy(root = it)) }
+                ModeTile(Icons.Rounded.SwapVert, "Mobile data", cfg.cellular, !running, Modifier.weight(1f)) { update(cfg.copy(cellular = it)) }
+                ModeTile(Icons.Rounded.Speed, "Optimize", cfg.optimize, !running, Modifier.weight(1f)) { update(cfg.copy(optimize = it)) }
+            }
+        }
 
         Reveal(3) {
             FilledTonalButton(onOpenSignal, Modifier.fillMaxWidth().height(48.dp)) {
