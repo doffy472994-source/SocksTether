@@ -48,6 +48,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.fillMaxSize
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -115,9 +119,16 @@ internal fun NoticeHost() {
     LaunchedEffect(open) { if (!open) { delay(300); if (Notices.current.value == null) last = null } }
     val n = last ?: return
 
-    Dialog(onDismissRequest = { Notices.dismiss() }) {
+    // The window is full-screen and the card is centred inside it. A wrap-content dialog whose card starts out empty
+    // (it animates in) could be laid out against the bottom edge, so we never let the window size depend on the card.
+    Dialog(onDismissRequest = { Notices.dismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         var shown by remember { mutableStateOf(false) }
         LaunchedEffect(open) { shown = open }
+        Box(
+            Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { Notices.dismiss() }
+                .padding(horizontal = 24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
         AnimatedVisibility(
             visible = shown,
             enter = fadeIn(tween(160)) + scaleIn(spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow), initialScale = 0.7f),
@@ -125,7 +136,8 @@ internal fun NoticeHost() {
         ) {
             val scheme = MaterialTheme.colorScheme
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(scheme.surfaceContainerHigh).padding(24.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(scheme.surfaceContainerHigh)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }.padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // icon pops in, then wobbles once so it reads as "something's wrong"
@@ -159,6 +171,7 @@ internal fun NoticeHost() {
                     Button({ Notices.dismiss() }, Modifier.fillMaxWidth().height(52.dp)) { Text("Got it") }
                 }
             }
+        }
         }
     }
 }
