@@ -390,7 +390,7 @@ private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: ()
     val optState by TetherState.optimize.collectAsState()
     val optFailure = (optState as? OptStatus.Failed)?.reason
     LaunchedEffect(optFailure) {
-        optFailure?.let { Notices.show(Notice(Icons.Rounded.Block, "Optimization mode problem", it)) }
+        optFailure?.let { Notices.show(Notice(Icons.Rounded.Block, "Performance mode problem", it)) }
     }
     val on = running && h is HotspotStatus.On
     val title = when {
@@ -496,7 +496,7 @@ private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: ()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ModeTile(Icons.Rounded.Bolt, "Root", cfg.root, !running, Modifier.weight(1f)) { update(cfg.copy(root = it)) }
                 ModeTile(Icons.Rounded.SwapVert, "Mobile data", cfg.cellular, !running, Modifier.weight(1f)) { update(cfg.copy(cellular = it)) }
-                ModeTile(Icons.Rounded.Speed, "Optimize", cfg.optimize, !running, Modifier.weight(1f)) { update(cfg.copy(optimize = it)) }
+                ModeTile(Icons.Rounded.Speed, "Performance", cfg.optimize, !running, Modifier.weight(1f)) { update(cfg.copy(optimize = it)) }
             }
         }
 
@@ -576,7 +576,7 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.surfaceVariant)
             ToggleRow(Icons.Rounded.SwapVert, "Mobile data only", "Never use Wi-Fi as the source", cfg.cellular, !running) { update(cfg.copy(cellular = it)) }
             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.surfaceVariant)
-            ToggleRow(Icons.Rounded.Speed, "Optimization mode", "Ping first while someone games, full speed for downloads. Needs Root mode.", cfg.optimize, !running) { update(cfg.copy(optimize = it)) }
+            ToggleRow(Icons.Rounded.Speed, "Performance mode", "Ping first while someone games, full speed for downloads. Needs Root mode.", cfg.optimize, !running) { update(cfg.copy(optimize = it)) }
             Spacer(Modifier.height(4.dp))
         }
 

@@ -29,7 +29,7 @@ class QosEngine(
     private val tick = object : Runnable {
         override fun run() {
             if (stopped) return
-            try { step() } catch (e: Exception) { TetherState.log("Optimization: ${e.message}") }
+            try { step() } catch (e: Exception) { TetherState.log("Performance: ${e.message}") }
             if (!stopped) handler.postDelayed(this, INTERVAL_MS)
         }
     }
@@ -38,15 +38,15 @@ class QosEngine(
         onStatus(OptStatus.Starting)
         handler.post {
             if (!RootNat.validIface(clientIface) || !RootNat.validIface(outIface)) {
-                onStatus(OptStatus.Failed("Unexpected network interface names. Optimization mode can't start.")); return@post
+                onStatus(OptStatus.Failed("Unexpected network interface names. Performance mode can't start.")); return@post
             }
             val r = RootShell.run(Qos.setupScript(), 20)
             if (!r.ok) {
-                onStatus(OptStatus.Failed(if (r.code == -1) "No root access. Grant SocksTether root, or turn Optimization mode off." else "Couldn't set up traffic rules: ${r.output.lines().lastOrNull().orEmpty()}"))
+                onStatus(OptStatus.Failed(if (r.code == -1) "No root access. Grant SocksTether root, or turn Performance mode off." else "Couldn't set up traffic rules: ${r.output.lines().lastOrNull().orEmpty()}"))
                 return@post
             }
-            TetherState.log("Optimization on: watching $clientIface, upstream $outIface")
-            onStatus(OptStatus.On("Optimization on · balanced"))
+            TetherState.log("Performance on: watching $clientIface, upstream $outIface")
+            onStatus(OptStatus.On("Performance on · balanced"))
             handler.post(tick)
         }
     }
@@ -75,7 +75,7 @@ class QosEngine(
         if (d.caps != lastCaps) {
             RootShell.run(Qos.capScript(clientIface, d.caps), 10)
             lastCaps = d.caps
-            TetherState.log(if (d.caps.isEmpty()) "Optimization: limits removed" else "Optimization: holding back ${d.caps.size} device(s) so a game keeps low ping")
+            TetherState.log(if (d.caps.isEmpty()) "Performance: limits removed" else "Performance: holding back ${d.caps.size} device(s) so a game keeps low ping")
         }
         onStatus(OptStatus.On(d.summary))
     }

@@ -96,7 +96,7 @@ class TetherService : Service() {
                             handler.removeCallbacks(clientPoll)
                             handler.post(clientPoll)
                             if (cfg.optimize && !cfg.root) {
-                                TetherState.optimize.value = OptStatus.Failed("Optimization mode works on top of Root mode. Turn Root mode on, or turn Optimization off.")
+                                TetherState.optimize.value = OptStatus.Failed("Performance mode works on top of Root mode. Turn Root mode on, or turn Performance off.")
                             }
                             if (cfg.root && root == null) {
                                 root = RootTether(this, cfg.cellular) { rs ->
@@ -133,7 +133,7 @@ class TetherService : Service() {
     private fun refreshNotification() {
         val ip = NetInfo.localAddresses().firstOrNull { it.clientFacing }?.ip
         val rootOn = TetherState.root.value is RootStatus.On
-        val opt = if (TetherState.optimize.value is OptStatus.On) " · optimized" else ""
+        val opt = if (TetherState.optimize.value is OptStatus.On) " · performance" else ""
         val base = if (rootOn) "Root tethering on" else if (!cfg.proxy) "Hotspot on" else if (ip != null) "SOCKS5 on $ip:${cfg.port}" else "SOCKS5 on port ${cfg.port}"
         val text = base + opt
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification(text))
