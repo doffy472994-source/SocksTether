@@ -19,6 +19,8 @@ data class Config(
     val root: Boolean = false,
     /** Also run the SOCKS5 proxy (for the Windows app or per-app setups). */
     val proxy: Boolean = true,
+    /** Needs root: while sharing, stop everything else on the phone and lock the screen to this app. */
+    val optimize: Boolean = false,
 ) {
     /**
      * With our own Wi-Fi Direct network on, the proxy login is fixed to "tether" + the Wi-Fi password,
@@ -56,6 +58,7 @@ class ConfigStore(ctx: Context) {
             hotspotPass = hpass,
             root = sp.getBoolean("root", d.root),
             proxy = sp.getBoolean("proxy", d.proxy),
+            optimize = sp.getBoolean("optimize", d.optimize),
         ).copy(hotspot = true) // the own Wi-Fi network is always on in the new design
     }
 
@@ -65,7 +68,7 @@ class ConfigStore(ctx: Context) {
             .putString("user", c.user).putString("pass", c.pass)
             .putBoolean("cellular", c.cellular).putBoolean("hotspot", c.hotspot)
             .putString("hotspotName", c.hotspotName).putString("hotspotPass", c.hotspotPass)
-            .putBoolean("root", c.root).putBoolean("proxy", c.proxy)
+            .putBoolean("root", c.root).putBoolean("proxy", c.proxy).putBoolean("optimize", c.optimize)
             .apply()
     }
 

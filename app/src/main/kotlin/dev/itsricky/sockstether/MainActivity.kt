@@ -24,6 +24,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material.icons.rounded.GppMaybe
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.CompositionLocalProvider
@@ -131,6 +133,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // if the app died or the phone rebooted while optimizing, put the phone back the way it was
+        if (!TetherState.running.value && Optimizer.hasLeftover(this)) Thread { Optimizer.restoreLeftover(this) }.start()
         setContent {
             val dark = isSystemInDarkTheme()
             val ctx = LocalContext.current
@@ -166,6 +170,12 @@ private fun AppRoot() {
     var cfg by remember { mutableStateOf(store.load()) }
     fun update(c: Config) { cfg = c; store.save(c) }
     var screen by remember { mutableStateOf(Screen.Home) }
+    // While optimizing, pin the screen to this app so nothing else can be opened (Android shows its pinning prompt).
+    val optimizing by TetherState.optimize.collectAsState()
+    LaunchedEffect(optimizing is OptStatus.On) {
+        val act = generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<android.app.Activity>().firstOrNull() ?: return@LaunchedEffect
+        runCatching { if (optimizing is OptStatus.On) act.startLockTask() else act.stopLockTask() }
+    }
     // Predictive back: while the user drags the back gesture the screen shrinks, slides away from the swiped edge and rounds off.
     // Letting go commits (Home appears as the screen grows back); cancelling springs it back.
     val back = remember { Animatable(0f) }
@@ -362,6 +372,11 @@ private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: ()
     LaunchedEffect(rootFailure) {
         rootFailure?.let { Notices.show(Notice(Icons.Rounded.GppMaybe, "Root mode problem", it)) }
     }
+    val optState by TetherState.optimize.collectAsState()
+    val optFailure = (optState as? OptStatus.Failed)?.reason
+    LaunchedEffect(optFailure) {
+        optFailure?.let { Notices.show(Notice(Icons.Rounded.Block, "Optimization mode problem", it)) }
+    }
     val on = running && h is HotspotStatus.On
     val title = when {
         !running -> "Ready"
@@ -466,6 +481,8 @@ private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: ()
             ToggleRow(Icons.Rounded.Bolt, "Root mode", "Normal internet, no proxy", cfg.root, !running) { update(cfg.copy(root = it)) }
             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.surfaceVariant)
             ToggleRow(Icons.Rounded.SwapVert, "Mobile data only", "Never use Wi-Fi as the source", cfg.cellular, !running) { update(cfg.copy(cellular = it)) }
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+            ToggleRow(Icons.Rounded.Speed, "Optimization mode", "Only SocksTether runs. Needs root", cfg.optimize, !running) { update(cfg.copy(optimize = it)) }
             Spacer(Modifier.height(4.dp))
         } }
 
@@ -544,6 +561,8 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
             ToggleRow(Icons.Rounded.Bolt, "Root mode", "Normal internet, no proxy. Needs root.", cfg.root, !running) { update(cfg.copy(root = it)) }
             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.surfaceVariant)
             ToggleRow(Icons.Rounded.SwapVert, "Mobile data only", "Never use Wi-Fi as the source", cfg.cellular, !running) { update(cfg.copy(cellular = it)) }
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+            ToggleRow(Icons.Rounded.Speed, "Optimization mode", "Stops other apps while sharing, locks the screen to this app. Needs root.", cfg.optimize, !running) { update(cfg.copy(optimize = it)) }
             Spacer(Modifier.height(4.dp))
         }
 

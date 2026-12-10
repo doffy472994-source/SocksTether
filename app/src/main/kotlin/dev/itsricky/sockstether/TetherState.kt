@@ -21,6 +21,13 @@ sealed interface RootStatus {
     data class Failed(val reason: String) : RootStatus
 }
 
+sealed interface OptStatus {
+    data object Off : OptStatus
+    data object Starting : OptStatus
+    data object On : OptStatus
+    data class Failed(val reason: String) : OptStatus
+}
+
 data class Stats(val connections: Int = 0, val up: Long = 0, val down: Long = 0)
 
 /** Service and UI live in the same process, so a process-wide holder is the simplest bridge. */
@@ -29,6 +36,7 @@ object TetherState {
     val hotspot = MutableStateFlow<HotspotStatus>(HotspotStatus.Off)
     val root = MutableStateFlow<RootStatus>(RootStatus.Off)
     val clients = MutableStateFlow(0)
+    val optimize = MutableStateFlow<OptStatus>(OptStatus.Off)
     val logLines = MutableStateFlow<List<String>>(emptyList())
     @Volatile var server: Socks5Server? = null
 
