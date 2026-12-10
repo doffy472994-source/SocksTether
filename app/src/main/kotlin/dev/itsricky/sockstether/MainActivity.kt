@@ -46,6 +46,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.shape.RoundedCornerShape as BackCorner
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -182,18 +185,43 @@ private fun AppRoot() {
     // its normal size and position; cancelling springs it back.
     val back = remember { Animatable(0f) }
     var backFrom by remember { mutableStateOf<Screen?>(null) }
+    var backCommit by remember { mutableStateOf(false) }
     var backEdge by remember { mutableStateOf(BackEventCompat.EDGE_LEFT) }
     PredictiveBackHandler(enabled = screen != Screen.Home) { events ->
         try {
             val from = screen
             events.collect { backFrom = from; back.snapTo(it.progress); backEdge = it.swipeEdge }
+            backCommit = true
             screen = parentOf(from)
             delay(420) // let the leaving screen finish its exit before its transform is dropped
-            back.snapTo(0f); backFrom = null
+            back.snapTo(0f); backFrom = null; backCommit = false
         } catch (e: CancellationException) {
             back.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
-            backFrom = null
+            backFrom = null; backCommit = false
             throw e
+        }
+    }
+    val content: @Composable (Screen) -> Unit = { cur ->
+        when (cur) {
+            Screen.Signal -> SignalFinderScreen { screen = Screen.Home } // full-bleed: handles its own insets
+            else -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                when (cur) {
+                    Screen.Home -> HomeScreen(cfg, { update(it) }, { screen = Screen.Settings }, { screen = Screen.Signal }, { screen = Screen.Devices })
+                    Screen.Settings -> SettingsScreen(cfg, { update(it) }) { screen = Screen.Home }
+                    Screen.Devices -> DevicesScreen(cfg, { screen = Screen.Home }) { selectedMac = it; screen = Screen.Device }
+                    Screen.Device -> DeviceScreen(selectedMac, { screen = Screen.Devices }) { screen = Screen.Requests }
+                    Screen.Requests -> RequestsScreen(selectedMac) { screen = Screen.Device }
+                    Screen.Signal -> {}
+                }
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+    // while the back gesture is being dragged, the screen you would land on waits behind it, as in system apps
+    val behind = backFrom
+    if (behind != null && screen == behind) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            CompositionLocalProvider(LocalInstantReveal provides true) { content(parentOf(behind)) }
         }
     }
     AnimatedContent(
@@ -203,6 +231,7 @@ private fun AppRoot() {
         transitionSpec = {
             val spec = tween<androidx.compose.ui.unit.IntOffset>(380)
             when {
+                backCommit -> ContentTransform(EnterTransition.None, slideOutHorizontally(spec) { it / 3 } + fadeOut(tween(220)), targetContentZIndex = -1f)
                 targetState == Screen.Signal -> (fadeIn(tween(300)) + scaleIn(tween(380), initialScale = 0.92f)) togetherWith fadeOut(tween(200))
                 initialState == Screen.Signal -> fadeIn(tween(300)) togetherWith (fadeOut(tween(250)) + scaleOut(tween(300), targetScale = 1.06f))
                 targetState.depth < initialState.depth -> (slideInHorizontally(spec) { -it / 4 } + fadeIn(tween(300))) togetherWith (slideOutHorizontally(spec) { it / 3 } + fadeOut(tween(200)))
@@ -218,19 +247,8 @@ private fun AppRoot() {
         shape = BackCorner((32 * p).dp)
         clip = p > 0f
         alpha = 1f - 0.15f * p
-    }) {
-    when (current) {
-        Screen.Signal -> SignalFinderScreen { screen = Screen.Home } // full-bleed: handles its own insets
-        else -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-            when (current) {
-                Screen.Home -> HomeScreen(cfg, { update(it) }, { screen = Screen.Settings }, { screen = Screen.Signal }, { screen = Screen.Devices })
-                Screen.Settings -> SettingsScreen(cfg, { update(it) }) { screen = Screen.Home }
-                Screen.Devices -> DevicesScreen(cfg, { screen = Screen.Home }) { selectedMac = it; screen = Screen.Device }
-                Screen.Device -> DeviceScreen(selectedMac, { screen = Screen.Devices }) { screen = Screen.Requests }
-                Screen.Requests -> RequestsScreen(selectedMac) { screen = Screen.Device }
-                Screen.Signal -> {}
-            }
-        }
+    }.then(if (current == backFrom) Modifier.background(MaterialTheme.colorScheme.background) else Modifier)) {
+        CompositionLocalProvider(LocalInstantReveal provides backCommit) { content(current) }
     }
     }
     }
