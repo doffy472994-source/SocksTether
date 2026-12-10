@@ -36,7 +36,11 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.shape.RoundedCornerShape as BackCorner
+import kotlin.coroutines.cancellation.CancellationException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -162,9 +166,32 @@ private fun AppRoot() {
     var cfg by remember { mutableStateOf(store.load()) }
     fun update(c: Config) { cfg = c; store.save(c) }
     var screen by remember { mutableStateOf(Screen.Home) }
-    BackHandler(enabled = screen != Screen.Home) { screen = Screen.Home }
+    // Predictive back: while the user drags the back gesture the screen shrinks, slides away from the swiped edge and rounds off.
+    // Letting go commits (Home appears as the screen grows back); cancelling springs it back.
+    val back = remember { Animatable(0f) }
+    var backEdge by remember { mutableStateOf(BackEventCompat.EDGE_LEFT) }
+    PredictiveBackHandler(enabled = screen != Screen.Home) { events ->
+        try {
+            events.collect { back.snapTo(it.progress); backEdge = it.swipeEdge }
+            screen = Screen.Home
+            back.animateTo(0f, tween(280))
+        } catch (e: CancellationException) {
+            back.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
+            throw e
+        }
+    }
     AnimatedContent(
-        screen, Modifier.fillMaxSize(), label = "screen",
+        screen,
+        Modifier.fillMaxSize().graphicsLayer {
+            val p = back.value
+            val s = 1f - 0.1f * p
+            scaleX = s; scaleY = s
+            translationX = (if (backEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f) * 28.dp.toPx() * p
+            shape = BackCorner((32 * p).dp)
+            clip = p > 0f
+            alpha = 1f - 0.15f * p
+        },
+        label = "screen",
         transitionSpec = {
             val spec = tween<androidx.compose.ui.unit.IntOffset>(380)
             when {

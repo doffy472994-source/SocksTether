@@ -130,7 +130,8 @@ internal fun SignalFinderScreen(onClose: () -> Unit) {
     LaunchedEffect(error) {
         error?.let { Notices.show(Notice(Icons.Rounded.SignalCellularOff, "Can't read signal", it, onDismiss = { SignalSurvey.error.value = null })) }
     }
-    BackHandler { if (showSpots) showSpots = false else onClose() }
+    // leaving the finder itself is handled (with the predictive back animation) by the app root
+    BackHandler(enabled = showSpots) { showSpots = false }
 
     if (showSpots) {
         SpotsScreen(spots, onBack = { showSpots = false }, onFindMore = { showSpots = false })
