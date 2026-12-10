@@ -14,12 +14,24 @@ Proxied traffic leaves the phone over the cellular network (toggle "Force mobile
 phone's own connections. Supports CONNECT and UDP ASSOCIATE, username/password auth, IPv4/IPv6 destinations,
 remote DNS. Only private/LAN client addresses are accepted.
 
+## Root mode (no PC app needed)
+Turn on **Root mode (normal internet)** (needs root, and the own Wi-Fi Direct network on). The app then sets up real
+NAT through `su`: IPv4 forwarding, a policy-routing rule that sends the hotspot's traffic out over mobile data,
+`MASQUERADE`, and a DNS redirect to a resolver the mobile network can reach. Any device that joins the Wi-Fi
+(a PC, a console, no app at all) gets a normal internet connection, UDP and games included.
+
+- Works with Magisk / KernelSU style `su`; approve the superuser prompt the first time.
+- Rules live in their own iptables chains (`ST_FWD`, `ST_NAT_POST`, `ST_NAT_PRE`) and `ip rule` priorities 4999/5000,
+  and are removed when you tap Stop. If mobile data reconnects on another interface the rules are redone.
+- IPv4 only for now. The SOCKS5 proxy keeps running alongside, so the old way still works.
+- Carriers can restrict or throttle tethering; root mode doesn't hide it.
+
 ## Limits (Android, not the app)
 - Wi-Fi Direct names must start with `DIRECT-xy-`, so the network name always begins `DIRECT-ST-`.
 - Before Android 10 the platform picks the name/password; the app shows whatever it got.
 - Wi-Fi must be switched on (Wi-Fi Direct needs the radio), and some phones drop their own Wi-Fi connection while a group is active.
 - Location services must be on, and the Nearby devices (Android 13+) / Location permission granted.
-- Clients reach the internet only through the proxy; the hotspot itself has no internet route.
+- Without root mode, clients reach the internet only through the proxy; the hotspot itself has no internet route.
 
 ## Build
 `./gradlew :app:assembleDebug` (JDK 17 + Android SDK), or push to GitHub and download the APK artifact from

@@ -15,6 +15,8 @@ data class Config(
     /** Shown to clients as DIRECT-ST-<hotspotName>. */
     val hotspotName: String = "SocksTether",
     val hotspotPass: String = "",
+    /** Needs root + the own Wi-Fi Direct network: NAT the clients straight to the internet (no proxy login, no PC app). */
+    val root: Boolean = false,
 ) {
     /**
      * With our own Wi-Fi Direct network on, the proxy login is fixed to "tether" + the Wi-Fi password,
@@ -50,6 +52,7 @@ class ConfigStore(ctx: Context) {
             hotspot = sp.getBoolean("hotspot", d.hotspot),
             hotspotName = sp.getString("hotspotName", d.hotspotName) ?: d.hotspotName,
             hotspotPass = hpass,
+            root = sp.getBoolean("root", d.root),
         )
     }
 
@@ -59,6 +62,7 @@ class ConfigStore(ctx: Context) {
             .putString("user", c.user).putString("pass", c.pass)
             .putBoolean("cellular", c.cellular).putBoolean("hotspot", c.hotspot)
             .putString("hotspotName", c.hotspotName).putString("hotspotPass", c.hotspotPass)
+            .putBoolean("root", c.root)
             .apply()
     }
 

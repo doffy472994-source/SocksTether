@@ -20,6 +20,7 @@ class TetherService : Service() {
     private var server: Socks5Server? = null
     private var cellular: CellularOutbound? = null
     private var hotspot: HotspotController? = null
+    private var root: RootTether? = null
     private var wake: PowerManager.WakeLock? = null
     private var cfg = Config()
 
@@ -76,7 +77,13 @@ class TetherService : Service() {
                 it.start(cfg.hotspotName, cfg.hotspotPass) { st ->
                     TetherState.hotspot.value = st
                     when (st) {
-                        is HotspotStatus.On -> TetherState.log("Hotspot up: ${st.ssid}")
+                        is HotspotStatus.On -> {
+                            TetherState.log("Hotspot up: ${st.ssid}")
+                            if (cfg.root && root == null) {
+                                root = RootTether(this, cfg.cellular) { rs -> TetherState.root.value = rs; refreshNotification() }
+                                    .also { r -> r.start(st.iface) }
+                            }
+                        }
                         is HotspotStatus.Failed -> TetherState.log("Hotspot failed: ${st.reason}")
                         else -> {}
                     }
@@ -90,19 +97,22 @@ class TetherService : Service() {
 
     private fun refreshNotification() {
         val ip = NetInfo.localAddresses().firstOrNull { it.clientFacing }?.ip
-        val text = if (ip != null) "SOCKS5 on $ip:${cfg.port}" else "SOCKS5 on port ${cfg.port}"
+        val rootOn = TetherState.root.value is RootStatus.On
+        val text = if (rootOn) "Root tethering on" else if (ip != null) "SOCKS5 on $ip:${cfg.port}" else "SOCKS5 on port ${cfg.port}"
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification(text))
     }
 
     private fun shutdown() {
         runCatching { server?.stop() }
+        runCatching { root?.stop() }
         runCatching { hotspot?.stop() }
         runCatching { cellular?.close() }
         runCatching { wake?.takeIf { it.isHeld }?.release() }
-        server = null; hotspot = null; cellular = null; wake = null
+        server = null; hotspot = null; root = null; cellular = null; wake = null
         TetherState.server = null
         TetherState.running.value = false
         TetherState.hotspot.value = HotspotStatus.Off
+        TetherState.root.value = RootStatus.Off
         TetherState.log("Stopped")
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()

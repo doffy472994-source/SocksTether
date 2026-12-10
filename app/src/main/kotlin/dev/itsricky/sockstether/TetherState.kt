@@ -9,8 +9,16 @@ import java.util.Locale
 sealed interface HotspotStatus {
     data object Off : HotspotStatus
     data object Starting : HotspotStatus
-    data class On(val ssid: String, val password: String) : HotspotStatus
+    data class On(val ssid: String, val password: String, val iface: String? = null) : HotspotStatus
     data class Failed(val reason: String) : HotspotStatus
+}
+
+sealed interface RootStatus {
+    data object Off : RootStatus
+    data object Starting : RootStatus
+    data class Waiting(val reason: String) : RootStatus
+    data class On(val upstream: String, val subnet: String) : RootStatus
+    data class Failed(val reason: String) : RootStatus
 }
 
 data class Stats(val connections: Int = 0, val up: Long = 0, val down: Long = 0)
@@ -19,6 +27,7 @@ data class Stats(val connections: Int = 0, val up: Long = 0, val down: Long = 0)
 object TetherState {
     val running = MutableStateFlow(false)
     val hotspot = MutableStateFlow<HotspotStatus>(HotspotStatus.Off)
+    val root = MutableStateFlow<RootStatus>(RootStatus.Off)
     val logLines = MutableStateFlow<List<String>>(emptyList())
     @Volatile var server: Socks5Server? = null
 

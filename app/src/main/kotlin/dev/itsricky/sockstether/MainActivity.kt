@@ -122,6 +122,7 @@ private fun MainScreen() {
 
     val running by TetherState.running.collectAsState()
     val hotspot by TetherState.hotspot.collectAsState()
+    val rootState by TetherState.root.collectAsState()
     val log by TetherState.logLines.collectAsState()
     var addrs by remember { mutableStateOf(emptyList<LocalAddress>()) }
     var stats by remember { mutableStateOf(Stats()) }
@@ -187,6 +188,18 @@ private fun MainScreen() {
                 HotspotStatus.Off -> {}
             }
 
+            if (cfg.root && cfg.hotspot) Section("Root tethering") {
+                when (val r = rootState) {
+                    is RootStatus.On -> {
+                        Text("On. Just join the Wi-Fi network above from your PC or any device: normal internet, no app needed.")
+                        Text("${r.subnet} → ${r.upstream}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                    }
+                    RootStatus.Starting, RootStatus.Off -> Text("Setting up…")
+                    is RootStatus.Waiting -> Text(r.reason)
+                    is RootStatus.Failed -> Text(r.reason, color = MaterialTheme.colorScheme.error)
+                }
+            }
+
             Section("Proxy") {
                 val shown = addrs.filter { it.clientFacing }.ifEmpty { addrs }
                 if (shown.isEmpty()) Text("No local address yet. Waiting for the hotspot…")
@@ -248,6 +261,11 @@ private fun MainScreen() {
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+            if (cfg.hotspot) SwitchRow(
+                "Root mode (normal internet)",
+                "Needs root. Shares mobile data with real NAT, so a PC just joins the Wi-Fi: no proxy, no Windows app. The SOCKS proxy keeps running too.",
+                cfg.root, !running,
+            ) { update(cfg.copy(root = it)) }
             SwitchRow("Force mobile data", "Send proxied traffic out over cellular", cfg.cellular, !running) { update(cfg.copy(cellular = it)) }
         }
 

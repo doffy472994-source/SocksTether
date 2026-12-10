@@ -69,7 +69,7 @@ class HotspotController(ctx: Context) {
         try {
             mgr.requestGroupInfo(ch) { g ->
                 if (g != null && g.networkName != null) {
-                    onState(HotspotStatus.On(g.networkName, g.passphrase.orEmpty()))
+                    onState(HotspotStatus.On(g.networkName, g.passphrase.orEmpty(), g.`interface`))
                 } else if (attemptsLeft > 0) {
                     main.postDelayed({ readGroup(mgr, ch, onState, attemptsLeft - 1) }, 500)
                 } else {
