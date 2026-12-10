@@ -75,6 +75,19 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -96,11 +109,9 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -311,25 +322,6 @@ private fun SurfaceCard(content: @Composable ColumnScope.() -> Unit) {
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) { Column(content = content) }
-}
-
-@Composable
-private fun ToggleRow(icon: ImageVector, title: String, sub: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth()
-            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .alpha(if (enabled) 1f else 0.6f),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        IconBadge(icon, checked)
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
-    }
 }
 
 /** The big power circle: springs when pressed, fills with colour when on, and pulses a soft ring while sharing. */
@@ -555,17 +547,90 @@ private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: ()
 
 // ------------------------------------------------------------------------------------------ settings
 
+private val TileBig = 28.dp
+private val TileSmall = 8.dp
+private val TileFirst = RoundedCornerShape(TileBig, TileBig, TileSmall, TileSmall)
+private val TileMid = RoundedCornerShape(TileSmall)
+private val TileLast = RoundedCornerShape(TileSmall, TileSmall, TileBig, TileBig)
+
 @Composable
-private fun SettingsHeader(icon: ImageVector, title: String, sub: String) {
+private fun SettingsLabel(text: String) {
+    Text(
+        text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+    )
+}
+
+/** Rounded-square icon: filled with the accent colour when its option is on. */
+@Composable
+private fun TileIcon(icon: ImageVector, on: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    val bg by animateColorAsState(if (on) scheme.primary else scheme.surfaceVariant, tween(300), label = "tileIconBg")
+    val fg by animateColorAsState(if (on) scheme.onPrimary else scheme.onSurfaceVariant, tween(300), label = "tileIconFg")
+    Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(bg), contentAlignment = Alignment.Center) {
+        Icon(icon, null, Modifier.size(22.dp), tint = fg)
+    }
+}
+
+/** One option in a grouped list. [dim] greys it out without disabling it; [chip] says what it depends on. */
+@Composable
+private fun SettingTile(
+    icon: ImageVector, title: String, sub: String, checked: Boolean, enabled: Boolean, shape: Shape,
+    dim: Boolean = false, chip: String? = null, onChange: (Boolean) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
     Row(
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth().clip(shape).background(scheme.surfaceContainer)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .alpha(if (!enabled || dim) 0.55f else 1f),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        IconBadge(icon)
-        Column {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TileIcon(icon, checked)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            if (chip != null) {
+                Text(
+                    chip, style = MaterialTheme.typography.labelSmall, color = scheme.onTertiaryContainer,
+                    modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).background(scheme.tertiaryContainer)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
         }
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+    }
+}
+
+@Composable
+private fun SettingsField(
+    value: String, onValueChange: (String) -> Unit, label: String, enabled: Boolean, isError: Boolean = false,
+    prefix: String? = null, keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    visualTransformation: VisualTransformation = VisualTransformation.None, trailingIcon: @Composable (() -> Unit)? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    TextField(
+        value = value, onValueChange = onValueChange, label = { Text(label) },
+        prefix = prefix?.let { { Text(it) } }, singleLine = true, enabled = enabled, isError = isError,
+        keyboardOptions = keyboardOptions, visualTransformation = visualTransformation, trailingIcon = trailingIcon,
+        shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth(),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = scheme.surfaceContainerHighest, unfocusedContainerColor = scheme.surfaceContainerHighest,
+            disabledContainerColor = scheme.surfaceContainerHighest, errorContainerColor = scheme.surfaceContainerHighest,
+            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+        ),
+    )
+}
+
+@Composable
+private fun InfoChip(icon: ImageVector, text: String) {
+    Row(
+        Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(icon, null, Modifier.size(14.dp))
+        Text(text, style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -573,94 +638,173 @@ private fun SettingsHeader(icon: ImageVector, title: String, sub: String) {
 private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> Unit) {
     val running by TetherState.running.collectAsState()
     val log by TetherState.logLines.collectAsState()
+    val scheme = MaterialTheme.colorScheme
+    val clipboard = LocalClipboardManager.current
     var showPass by remember { mutableStateOf(false) }
-    val fieldPad = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+    var logOpen by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         TopBar("Settings", onBack)
 
-        SurfaceCard {
-            SettingsHeader(Icons.Rounded.Wifi, "Wi-Fi network", "What other devices see and join")
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = cfg.hotspotName, onValueChange = { update(cfg.copy(hotspotName = it.trim().take(22))) },
-                label = { Text("Network name") }, prefix = { Text("DIRECT-ST-") },
-                singleLine = true, enabled = !running, isError = !ConfigStore.validHotspotName(cfg.hotspotName),
-                modifier = fieldPad,
-            )
-            OutlinedTextField(
-                value = cfg.hotspotPass, onValueChange = { update(cfg.copy(hotspotPass = it.trim().take(63))) },
-                label = { Text("Password") }, singleLine = true, enabled = !running,
-                isError = !ConfigStore.validHotspotPass(cfg.hotspotPass),
-                supportingText = { Text("At least 8 characters") },
-                visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
-                    Row {
-                        IconButton({ update(cfg.copy(hotspotPass = ConfigStore.randomPassword())) }, enabled = !running) {
-                            Icon(Icons.Rounded.Refresh, "New random password")
-                        }
-                        IconButton({ showPass = !showPass }) {
-                            Icon(if (showPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (showPass) "Hide password" else "Show password")
-                        }
-                    }
-                },
-                modifier = fieldPad,
-            )
-            Spacer(Modifier.height(8.dp))
+        if (running) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(scheme.tertiaryContainer).padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(Icons.Rounded.Lock, null, Modifier.size(22.dp), tint = scheme.onTertiaryContainer)
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Sharing is on, so these are locked. ") }
+                        append("Stop sharing to change them.")
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = scheme.onTertiaryContainer,
+                )
+            }
         }
 
-        SurfaceCard {
-            SettingsHeader(Icons.Rounded.Bolt, "Sharing", "How the internet gets to your devices")
-            Spacer(Modifier.height(4.dp))
-            ToggleRow(Icons.Rounded.Bolt, "Root mode", "Normal internet, no proxy. Needs root.", cfg.root, !running) { update(cfg.copy(root = it)) }
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.surfaceVariant)
-            ToggleRow(Icons.Rounded.SwapVert, "Mobile data only", "Never use Wi-Fi as the source", cfg.cellular, !running) { update(cfg.copy(cellular = it)) }
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.surfaceVariant)
-            ToggleRow(Icons.Rounded.Speed, "Performance mode", "Ping first while someone games, full speed for downloads. Needs Root mode.", cfg.optimize, !running) { update(cfg.copy(optimize = it)) }
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.surfaceVariant)
-            ToggleRow(Icons.Rounded.Shield, "Block ads and trackers", "Known ad domains get no answer, for every device. Needs Root mode.", cfg.adblock, !running) { update(cfg.copy(adblock = it)) }
-            Spacer(Modifier.height(4.dp))
+        SettingsLabel("Wi-Fi network")
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(TileBig)).background(scheme.surfaceContainer).padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(scheme.primaryContainer).padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Box(Modifier.size(48.dp).clip(CircleShape).background(scheme.primary), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Wifi, null, Modifier.size(26.dp), tint = scheme.onPrimary)
+                }
+                Column {
+                    Text("Other devices will see", style = MaterialTheme.typography.labelMedium, color = scheme.onPrimaryContainer)
+                    Text(
+                        "DIRECT-ST-${cfg.hotspotName}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Column(Modifier.alpha(if (running) 0.55f else 1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsField(
+                    cfg.hotspotName, { update(cfg.copy(hotspotName = it.trim().take(22))) }, "Network name", !running,
+                    isError = !ConfigStore.validHotspotName(cfg.hotspotName), prefix = "DIRECT-ST-",
+                )
+                SettingsField(
+                    cfg.hotspotPass, { update(cfg.copy(hotspotPass = it.trim().take(63))) }, "Password", !running,
+                    isError = !ConfigStore.validHotspotPass(cfg.hotspotPass),
+                    visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        Row {
+                            IconButton({ update(cfg.copy(hotspotPass = ConfigStore.randomPassword())) }, enabled = !running) {
+                                Icon(Icons.Rounded.Refresh, "New random password")
+                            }
+                            IconButton({ showPass = !showPass }) {
+                                Icon(if (showPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (showPass) "Hide password" else "Show password")
+                            }
+                        }
+                    },
+                )
+            }
+            Row(
+                Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Rounded.Info, null, Modifier.size(14.dp), tint = scheme.onSurfaceVariant)
+                Text("Password needs at least 8 characters", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
         }
 
-        SurfaceCard {
-            SettingsHeader(Icons.Rounded.Dns, "Proxy", "For the Windows app or per-app setups")
-            Spacer(Modifier.height(4.dp))
-            ToggleRow(Icons.Rounded.Dns, "SOCKS5 proxy", "Also share through a proxy", cfg.proxy, !running) { update(cfg.copy(proxy = it)) }
+        SettingsLabel("Sharing")
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            SettingTile(Icons.Rounded.Bolt, "Root mode", "Normal internet for any device, no proxy. Needs root.", cfg.root, !running, TileFirst) { update(cfg.copy(root = it)) }
+            SettingTile(Icons.Rounded.SwapVert, "Mobile data only", "Never use Wi-Fi as the source", cfg.cellular, !running, TileMid) { update(cfg.copy(cellular = it)) }
+            SettingTile(
+                Icons.Rounded.Speed, "Performance mode", "Ping first while someone games, full speed for downloads", cfg.optimize, !running, TileMid,
+                dim = !cfg.root, chip = if (cfg.root) null else "Needs Root mode",
+            ) { update(cfg.copy(optimize = it)) }
+            SettingTile(
+                Icons.Rounded.Shield, "Block ads and trackers", "Known ad domains get no answer, for every device", cfg.adblock, !running, TileLast,
+                dim = !cfg.root, chip = if (cfg.root) null else "Needs Root mode",
+            ) { update(cfg.copy(adblock = it)) }
+        }
+
+        SettingsLabel("Proxy")
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            SettingTile(
+                Icons.Rounded.Dns, "SOCKS5 proxy", "For the Windows app or per-app setups", cfg.proxy, !running,
+                if (cfg.proxy) TileFirst else RoundedCornerShape(TileBig),
+            ) { update(cfg.copy(proxy = it)) }
             if (cfg.proxy) {
-                OutlinedTextField(
-                    value = if (cfg.port == 0) "" else cfg.port.toString(),
-                    onValueChange = { update(cfg.copy(port = it.filter(Char::isDigit).take(5).toIntOrNull() ?: 0)) },
-                    label = { Text("Port") }, singleLine = true, enabled = !running,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = fieldPad,
-                )
-                Text(
-                    "Login is automatic: user \"${Config.HOTSPOT_USER}\" + the Wi-Fi password.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-        }
-
-        Section("Log") {
-            // fixed height, so the page is the same size whether or not there is anything to show
-            Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.BottomStart) {
-                Text(
-                    if (log.isEmpty()) "Nothing yet. Start sharing to see what happens here." else log.takeLast(14).joinToString("\n"),
-                    fontFamily = FontFamily.Monospace, fontSize = 11.sp, maxLines = 14, overflow = TextOverflow.Ellipsis,
-                    color = if (log.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
-                )
+                Column(
+                    Modifier.fillMaxWidth().clip(TileLast).background(scheme.surfaceContainer)
+                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp).alpha(if (running) 0.55f else 1f),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SettingsField(
+                        if (cfg.port == 0) "" else cfg.port.toString(),
+                        { update(cfg.copy(port = it.filter(Char::isDigit).take(5).toIntOrNull() ?: 0)) }, "Port", !running,
+                        isError = cfg.port !in 1024..65535, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
+                    Text("Login is automatic", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        InfoChip(Icons.Rounded.Person, Config.HOTSPOT_USER)
+                        InfoChip(Icons.Rounded.Key, "Wi-Fi password")
+                    }
+                }
             }
         }
 
-        Text(
-            "Changes apply the next time you start sharing",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
-        )
+        SettingsLabel("Troubleshooting")
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(TileBig)).background(scheme.surfaceContainer).animateContentSize()
+                .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().clickable(onClickLabel = if (logOpen) "Collapse log" else "Expand log") { logOpen = !logOpen },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                TileIcon(Icons.Rounded.Terminal, false)
+                Column(Modifier.weight(1f)) {
+                    Text("Activity log", style = MaterialTheme.typography.titleSmall)
+                    if (!logOpen) {
+                        Text(
+                            if (log.isEmpty()) "Nothing yet. Start sharing to see it here." else log.last(),
+                            style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (logOpen && log.isNotEmpty()) {
+                    IconButton({ clipboard.setText(AnnotatedString(log.joinToString("\n"))) }) { Icon(Icons.Rounded.ContentCopy, "Copy log") }
+                }
+                IconButton({ logOpen = !logOpen }) {
+                    Icon(if (logOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (logOpen) "Collapse log" else "Expand log")
+                }
+            }
+            if (logOpen) {
+                // fixed height, so the panel is the same size whether or not there is anything to show
+                Box(
+                    Modifier.padding(top = 8.dp, end = 8.dp).fillMaxWidth().height(160.dp).clip(RoundedCornerShape(18.dp))
+                        .background(scheme.inverseSurface).padding(14.dp),
+                    contentAlignment = Alignment.BottomStart,
+                ) {
+                    Text(
+                        if (log.isEmpty()) "Nothing yet. Start sharing to see what happens here." else log.takeLast(14).joinToString("\n"),
+                        fontFamily = FontFamily.Monospace, fontSize = 11.sp, maxLines = 14, overflow = TextOverflow.Ellipsis,
+                        color = scheme.inverseOnSurface,
+                    )
+                }
+            }
+        }
+
+        if (!running) {
+            Row(
+                Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Info, null, Modifier.size(14.dp), tint = scheme.onSurfaceVariant)
+                Spacer(Modifier.width(8.dp))
+                Text("Changes apply the next time you start sharing", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+        }
     }
 }
