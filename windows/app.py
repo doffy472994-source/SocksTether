@@ -12,7 +12,7 @@ import queue
 import sys
 import threading
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import font as tkfont, messagebox, ttk
 
 import diag
 import socksbridge
@@ -27,9 +27,12 @@ CONFIG_PATH = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"),
 
 # ---- look
 FONT = "Segoe UI"
-BG, CARD, CARD2, BORDER = "#0b1220", "#131c2e", "#1b2740", "#26334d"
-ACCENT, TEXT, MUTED = "#38bdf8", "#e6edf7", "#8b9bb4"
-GREEN, RED, AMBER = "#34d399", "#f87171", "#fbbf24"
+# Material 3 (baseline light) so the PC app matches the Android app
+BG, CARD, CARD2, BORDER = "#FEF7FF", "#F3EDF7", "#E7E0EC", "#79747E"
+ACCENT, ACCENT_HOVER, ACCENT_CONTAINER, ON_ACCENT_CONTAINER = "#6750A4", "#5B4793", "#EADDFF", "#21005D"
+TEXT, MUTED = "#1D1B20", "#49454F"
+GREEN, RED, AMBER = "#386A20", "#B3261E", "#7D5700"
+RED_HOVER, DISABLED_FG = "#8C1D18", "#8A8590"
 KIND_COLOR = {"info": MUTED, "busy": AMBER, "ok": GREEN, "error": RED}
 
 
@@ -62,31 +65,146 @@ def signal_text(pct):
     return f"{bars}  {pct}%"
 
 
+def draw_round(cv, x1, y1, x2, y2, r, fill, tag):
+    """Filled rounded rectangle (corner radius r) built from ovals and rectangles, so edges stay crisp."""
+    r = max(0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
+    kw = {"fill": fill, "outline": fill, "tags": tag}
+    for cx, cy in ((x1, y1), (x2 - 2 * r, y1), (x1, y2 - 2 * r), (x2 - 2 * r, y2 - 2 * r)):
+        cv.create_oval(cx, cy, cx + 2 * r, cy + 2 * r, **kw)
+    cv.create_rectangle(x1 + r, y1, x2 - r, y2, **kw)
+    cv.create_rectangle(x1, y1 + r, x2, y2 - r, **kw)
+
+
+class PillButton(tk.Canvas):
+    """A fully rounded button. Accepts the Button options the app uses: text, bg, fg, activebackground,
+    state, padx, pady, command."""
+
+    def __init__(self, parent, text, command, bg, fg, hover, size=11, padx=16, pady=8):
+        self._font = tkfont.Font(family=FONT, size=size, weight="bold")
+        self._o = {"text": text, "bg": bg, "fg": fg, "activebackground": hover, "state": "normal",
+                   "padx": padx, "pady": pady}
+        self._cmd = command
+        self._hover = False
+        super().__init__(parent, bg=parent["bg"], highlightthickness=0, bd=0, cursor="hand2")
+        self.bind("<Configure>", lambda e: self._draw())
+        self.bind("<Enter>", lambda e: self._set_hover(True))
+        self.bind("<Leave>", lambda e: self._set_hover(False))
+        self.bind("<ButtonRelease-1>", self._click)
+        self._resize()
+
+    def _resize(self):
+        w = self._font.measure(self._o["text"]) + 2 * self._o["padx"]
+        h = self._font.metrics("linespace") + 2 * self._o["pady"]
+        super().configure(width=w, height=h)
+        self._draw()
+
+    def _set_hover(self, on):
+        self._hover = on
+        self._draw()
+
+    def _click(self, e):
+        if self._o["state"] == "normal" and 0 <= e.x <= self.winfo_width() and 0 <= e.y <= self.winfo_height():
+            self._cmd()
+
+    def _draw(self):
+        w, h = self.winfo_width(), self.winfo_height()
+        if w <= 1:
+            w, h = int(self["width"]), int(self["height"])
+        on = self._o["state"] == "normal"
+        fill = (self._o["activebackground"] if self._hover else self._o["bg"]) if on else CARD2
+        fg = self._o["fg"] if on else DISABLED_FG
+        self.delete("all")
+        draw_round(self, 0, 0, w, h, h / 2, fill, "bg")
+        self.create_text(w / 2, h / 2, text=self._o["text"], fill=fg, font=self._font)
+        self.config(cursor="hand2" if on else "arrow")
+
+    def configure(self, cnf=None, **kw):
+        kw = {**(cnf or {}), **kw}
+        mine = {k: kw.pop(k) for k in list(kw) if k in self._o}
+        if mine:
+            self._o.update(mine)
+            if {"text", "padx", "pady"} & set(mine):
+                self._resize()
+            else:
+                self._draw()
+        if kw:
+            super().configure(**kw)
+
+    config = configure
+
+    def __getitem__(self, key):
+        return self._o[key] if key in self._o else super().__getitem__(key)
+
+
 def flat_button(parent, text, command, kind="primary", size=11):
     bg, fg, hover = {
-        "primary": (ACCENT, "#04121f", "#7dd3fc"),
-        "ghost": (CARD2, TEXT, "#243352"),
-        "danger": (RED, "#1a0505", "#fca5a5"),
+        "primary": (ACCENT, "#FFFFFF", ACCENT_HOVER),
+        "ghost": (CARD2, TEXT, "#DAD3E1"),
+        "danger": (RED, "#FFFFFF", RED_HOVER),
     }[kind]
-    b = tk.Button(parent, text=text, command=command, bg=bg, fg=fg, activebackground=hover, activeforeground=fg,
-                  relief="flat", bd=0, padx=16, pady=8, font=(FONT, size, "bold"), cursor="hand2",
-                  disabledforeground="#5b6b86", highlightthickness=0)
-    b.bind("<Enter>", lambda e: b.config(bg=hover) if str(b["state"]) == "normal" else None)
-    b.bind("<Leave>", lambda e: b.config(bg=bg) if str(b["state"]) == "normal" else None)
+    b = PillButton(parent, text, command, bg, fg, hover, size)
     b._base = bg
     return b
 
 
 def set_enabled(btn, on):
-    btn.config(state="normal" if on else "disabled", bg=btn._base if on else CARD2)
+    btn.config(state="normal" if on else "disabled", bg=btn._base)
+
+
+class Switch(tk.Canvas):
+    """Material-style switch bound to a BooleanVar."""
+
+    def __init__(self, parent, variable):
+        super().__init__(parent, width=52, height=32, bg=parent["bg"], highlightthickness=0, bd=0, cursor="hand2")
+        self.var, self.state = variable, "normal"
+        self.var.trace_add("write", lambda *a: self._draw())
+        self.bind("<ButtonRelease-1>", lambda e: self.var.set(not self.var.get()) if self.state == "normal" else None)
+        self._draw()
+
+    def _draw(self):
+        on, ok = self.var.get(), self.state == "normal"
+        self.delete("all")
+        track = (ACCENT if on else CARD2) if ok else (CARD2 if not on else "#C9C5CF")
+        edge = (ACCENT if on else BORDER) if ok else "#C9C5CF"
+        draw_round(self, 0, 0, 52, 32, 16, edge, "edge")
+        draw_round(self, 2, 2, 50, 30, 14, track, "track")
+        cx, r = (37, 12) if on else (16, 8)
+        self.create_oval(cx - r, 16 - r, cx + r, 16 + r, fill="#FFFFFF" if on else (BORDER if ok else "#C9C5CF"), outline="")
+
+    def configure(self, cnf=None, **kw):
+        kw = {**(cnf or {}), **kw}
+        if "state" in kw:
+            self.state = kw.pop("state")
+            self.after_idle(self._draw)
+        if kw:
+            super().configure(**kw)
+
+    config = configure
+
+
+class RoundCard(tk.Frame):
+    """A rounded surface. Put content in `.inner`; the card sizes itself around it."""
+
+    PADX, PADY = 18, 16
+
+    def __init__(self, parent, fill=CARD, radius=24):
+        super().__init__(parent, bg=parent["bg"])
+        self._fill, self._radius = fill, radius
+        self._bgc = tk.Canvas(self, bg=parent["bg"], highlightthickness=0, bd=0)
+        self._bgc.place(x=0, y=0, relwidth=1, relheight=1)
+        self._bgc.bind("<Configure>", self._redraw)
+        self.inner = tk.Frame(self, bg=fill)
+        self.inner.pack(fill="both", expand=True, padx=self.PADX, pady=self.PADY)
+
+    def _redraw(self, e):
+        self._bgc.delete("surface")
+        draw_round(self._bgc, 0, 0, e.width, e.height, self._radius, self._fill, "surface")
 
 
 def card(parent, **pack):
-    outer = tk.Frame(parent, bg=BORDER)
-    outer.pack(fill="x", **pack)
-    inner = tk.Frame(outer, bg=CARD, padx=14, pady=12)
-    inner.pack(fill="both", expand=True, padx=1, pady=1)
-    return inner
+    c = RoundCard(parent)
+    c.pack(fill="x", **pack)
+    return c.inner
 
 
 class PasswordDialog(tk.Toplevel):
@@ -100,15 +218,15 @@ class PasswordDialog(tk.Toplevel):
         f = tk.Frame(self, bg=BG, padx=24, pady=20)
         f.pack()
         tk.Label(f, text="Enter the Wi-Fi password", font=(FONT, 14, "bold"), bg=BG, fg=TEXT).pack(anchor="w")
-        tk.Label(f, text=ssid, font=(FONT, 10), bg=BG, fg=ACCENT).pack(anchor="w", pady=(2, 12))
+        tk.Label(f, text=ssid, font=(FONT, 10, "bold"), bg=BG, fg=ACCENT).pack(anchor="w", pady=(2, 12))
         self.var = tk.StringVar()
-        self.entry = tk.Entry(f, textvariable=self.var, show="•", width=34, font=(FONT, 12), bg=CARD2, fg=TEXT,
+        self.entry = tk.Entry(f, textvariable=self.var, show="•", width=34, font=(FONT, 12), bg=BG, fg=TEXT,
                               insertbackground=TEXT, relief="flat", highlightthickness=1,
                               highlightbackground=BORDER, highlightcolor=ACCENT)
         self.entry.pack(fill="x", ipady=7)
         self.show = tk.BooleanVar(value=False)
         tk.Checkbutton(f, text="Show password", variable=self.show, command=self._toggle, bg=BG, fg=MUTED,
-                       selectcolor=CARD2, activebackground=BG, activeforeground=TEXT, bd=0,
+                       selectcolor=BG, activebackground=BG, activeforeground=TEXT, bd=0,
                        highlightthickness=0, font=(FONT, 9)).pack(anchor="w", pady=(8, 0))
         tk.Label(f, text="It's saved on this PC (encrypted with your Windows account) once the connection works.",
                  font=(FONT, 9), bg=BG, fg=MUTED, wraplength=330, justify="left").pack(anchor="w", pady=(4, 14))
@@ -155,8 +273,8 @@ class App:
         self.closing = False
 
         root.title("SocksTether")
-        root.geometry("480x720")
-        root.minsize(440, 660)
+        root.geometry("480x740")
+        root.minsize(440, 700)
         root.configure(bg=BG)
         root.report_callback_exception = self._on_tk_error
 
@@ -165,9 +283,10 @@ class App:
             style.theme_use("clam")
         except tk.TclError:
             pass
+        style.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])  # no border around the list
         style.configure("Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT, rowheight=40,
                         borderwidth=0, font=(FONT, 11))
-        style.map("Treeview", background=[("selected", ACCENT)], foreground=[("selected", "#04121f")])
+        style.map("Treeview", background=[("selected", ACCENT_CONTAINER)], foreground=[("selected", ON_ACCENT_CONTAINER)])
         style.configure("Treeview.Heading", background=CARD, foreground=MUTED, borderwidth=0,
                         font=(FONT, 9, "bold"), relief="flat")
         style.map("Treeview.Heading", background=[("active", CARD)])
@@ -177,7 +296,7 @@ class App:
 
         head = tk.Frame(body, bg=BG)
         head.pack(fill="x", pady=(0, 14))
-        tk.Label(head, text="SocksTether", font=(FONT, 22, "bold"), bg=BG, fg=TEXT).pack(anchor="w")
+        tk.Label(head, text="SocksTether", font=(FONT, 22), bg=BG, fg=TEXT).pack(anchor="w")
         tk.Label(head, text="Use your phone's mobile data on this PC", font=(FONT, 10), bg=BG, fg=MUTED).pack(anchor="w")
 
         # networks
@@ -190,10 +309,10 @@ class App:
         self.refresh_btn.pack(side="right")
         wrap = tk.Frame(c, bg=CARD)
         wrap.pack(fill="x")
-        self.tree = ttk.Treeview(wrap, columns=("ssid", "signal", "saved"), show="headings", height=5,
+        self.tree = ttk.Treeview(wrap, columns=("ssid", "signal", "saved"), show="headings", height=4,
                                  selectmode="browse")
-        for col, title, w, anchor in (("ssid", "Network", 220, "w"), ("signal", "Signal", 90, "w"),
-                                      ("saved", "Password", 80, "w")):
+        for col, title, w, anchor in (("ssid", "Network", 190, "w"), ("signal", "Signal", 110, "w"),
+                                      ("saved", "Password", 84, "w")):
             self.tree.heading(col, text=title, anchor="w")
             self.tree.column(col, width=w, anchor=anchor, stretch=(col == "ssid"))
         self.tree.pack(fill="x")
@@ -209,23 +328,26 @@ class App:
         row.pack(fill="x")
         tk.Label(row, text="Proxy port", font=(FONT, 10), bg=CARD, fg=TEXT).pack(side="left")
         self.port_var = tk.StringVar(value=str(cfg["port"]))
-        self.port_entry = tk.Entry(row, textvariable=self.port_var, width=7, font=(FONT, 11), bg=CARD2, fg=TEXT,
+        self.port_entry = tk.Entry(row, textvariable=self.port_var, width=7, font=(FONT, 11), bg=BG, fg=TEXT,
                                    insertbackground=TEXT, relief="flat", highlightthickness=1,
-                                   highlightbackground=BORDER, highlightcolor=ACCENT, disabledbackground=CARD,
+                                   highlightbackground=BORDER, highlightcolor=ACCENT, disabledbackground=CARD2,
                                    disabledforeground=MUTED, justify="center")
         self.port_entry.pack(side="left", padx=10, ipady=4)
         self.all_apps_var = tk.BooleanVar(value=cfg["all_apps"])
-        self.mode_chk = tk.Checkbutton(c, text="All apps, including Roblox and games", variable=self.all_apps_var,
-                                       bg=CARD, fg=TEXT, selectcolor=CARD2, activebackground=CARD,
-                                       activeforeground=TEXT, bd=0, highlightthickness=0, font=(FONT, 10),
-                                       disabledforeground=MUTED)
-        self.mode_chk.pack(anchor="w", pady=(10, 0))
-        tk.Label(c, text="Needs administrator. Off = browsers and apps that follow the Windows proxy.",
-                 font=(FONT, 9), bg=CARD, fg=MUTED, wraplength=400, justify="left").pack(anchor="w", padx=22)
+        sw = tk.Frame(c, bg=CARD)
+        sw.pack(fill="x", pady=(14, 0))
+        txt = tk.Frame(sw, bg=CARD)
+        txt.pack(side="left", fill="x", expand=True)
+        tk.Label(txt, text="All apps, including Roblox and games", font=(FONT, 11), bg=CARD, fg=TEXT).pack(anchor="w")
+        tk.Label(txt, text="Needs administrator. Off = browsers and apps that follow the Windows proxy.",
+                 font=(FONT, 9), bg=CARD, fg=MUTED, wraplength=320, justify="left").pack(anchor="w")
+        self.mode_chk = Switch(sw, self.all_apps_var)
+        self.mode_chk.pack(side="right", padx=(12, 0))
 
         # actions
         self.connect_btn = flat_button(body, "Connect", self.on_connect, "primary", 13)
-        self.connect_btn.pack(fill="x", pady=(0, 8), ipady=4)
+        self.connect_btn.config(pady=14)
+        self.connect_btn.pack(fill="x", pady=(0, 10))
         small = tk.Frame(body, bg=BG)
         small.pack(fill="x", pady=(0, 12))
         self.forget_btn = flat_button(small, "Forget saved password", self.on_forget, "ghost", 9)
@@ -288,7 +410,7 @@ class App:
         self.ssid, self.bridge, self.busy = ssid, bridge, False
         self.connect_btn.config(text="Disconnect")
         self.connect_btn._base = RED
-        self.connect_btn.config(bg=RED, fg="#1a0505", activebackground="#fca5a5", state="normal")
+        self.connect_btn.config(bg=RED, fg="#FFFFFF", activebackground=RED_HOVER, state="normal")
         self.tree.config(selectmode="none")
         self.port_entry.config(state="disabled")
         self.mode_chk.config(state="disabled")
@@ -301,7 +423,7 @@ class App:
     def _set_disconnected(self, message=None, kind="info"):
         self.ssid = self.bridge = None
         self.busy = False
-        self.connect_btn.config(text="Connect", bg=ACCENT, fg="#04121f", activebackground="#7dd3fc", state="normal")
+        self.connect_btn.config(text="Connect", bg=ACCENT, fg="#FFFFFF", activebackground=ACCENT_HOVER, state="normal")
         self.connect_btn._base = ACCENT
         self.tree.config(selectmode="browse")
         self.port_entry.config(state="normal")
