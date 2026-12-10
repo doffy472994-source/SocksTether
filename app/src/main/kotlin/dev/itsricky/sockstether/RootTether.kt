@@ -115,7 +115,8 @@ class RootTether(
         if (index == null) { onState(RootStatus.Failed("Couldn't find upstream interface $base.")); return }
 
         // On IPv6-only mobile data Android adds a stacked CLAT interface that carries the IPv4 side.
-        val out = lp.stackedLinks.firstNotNullOfOrNull { it.interfaceName } ?: base
+        val clat = "v4-$base"
+        val out = if (runCatching { NetworkInterface.getByName(clat)?.isUp }.getOrNull() == true) clat else base
         val dns = (lp.dnsServers.filterIsInstance<Inet4Address>().firstOrNull()?.hostAddress)
             ?.takeIf { RootNat.validIpv4(it) } ?: RootNat.FALLBACK_DNS
         val plan = RootNat.Plan(
