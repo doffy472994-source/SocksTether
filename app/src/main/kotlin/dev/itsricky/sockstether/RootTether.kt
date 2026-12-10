@@ -32,6 +32,7 @@ class RootTether(
     private var applied: RootNat.Plan? = null
     private var prevForward: String? = null
     private var rootChecked = false
+    private var proxy: DnsProxy? = null
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(n: Network) { network = n; props = cm.getLinkProperties(n); reapply() }
@@ -47,6 +48,7 @@ class RootTether(
     fun start(p2pIface: String?) {
         clientIface = p2pIface?.takeIf { RootNat.validIface(it) }
         onState(RootStatus.Starting)
+        proxy = DnsProxy(DnsProxy.PORT).takeIf { it.start() }
         try {
             if (forceCellular) {
                 cm.requestNetwork(
@@ -69,6 +71,7 @@ class RootTether(
     fun stop() {
         stopped = true
         runCatching { cm.unregisterNetworkCallback(callback) }
+        runCatching { proxy?.stop() }
         val done = runCatching {
             exec.submit {
                 if (applied != null || prevForward != null) {
@@ -126,7 +129,9 @@ class RootTether(
             tableIface = base,
             tableIfaceIndex = index,
             dnsServer = dns,
+            dnsProxy = proxy?.let { "${clientAddr.first.hostAddress}:${DnsProxy.PORT}" },
         )
+        proxy?.let { it.upstream = java.net.InetAddress.getByName(dns); it.network = network }
         if (plan == applied) return
 
         val script = try { RootNat.setupScript(plan) } catch (e: IllegalArgumentException) {

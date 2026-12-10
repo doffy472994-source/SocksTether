@@ -25,6 +25,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material.icons.rounded.GppMaybe
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.LocalTextStyle
@@ -133,6 +135,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        Devices.init(this)
         // clean up after the first version of optimization mode if it was cut short
         if (!TetherState.running.value && Optimizer.hasLeftover(this)) Thread { Optimizer.restoreLeftover(this) }.start()
         setContent {
@@ -161,7 +164,9 @@ private fun startTether(ctx: Context) =
 private fun stopTether(ctx: Context) =
     ctx.startService(Intent(ctx, TetherService::class.java).setAction(TetherService.ACTION_STOP))
 
-private enum class Screen { Home, Settings, Signal }
+private enum class Screen(val depth: Int) { Home(0), Settings(1), Devices(1), Device(2), Requests(3), Signal(1) }
+
+private fun parentOf(s: Screen) = when (s) { Screen.Requests -> Screen.Device; Screen.Device -> Screen.Devices; else -> Screen.Home }
 
 @Composable
 private fun AppRoot() {
@@ -170,6 +175,7 @@ private fun AppRoot() {
     var cfg by remember { mutableStateOf(store.load()) }
     fun update(c: Config) { cfg = c; store.save(c) }
     var screen by remember { mutableStateOf(Screen.Home) }
+    var selectedMac by remember { mutableStateOf("") }
     // Predictive back: while the user drags the back gesture the screen shrinks, slides away from the swiped edge and rounds off.
     // Letting go commits (Home appears as the screen grows back); cancelling springs it back.
     val back = remember { Animatable(0f) }
@@ -177,7 +183,7 @@ private fun AppRoot() {
     PredictiveBackHandler(enabled = screen != Screen.Home) { events ->
         try {
             events.collect { back.snapTo(it.progress); backEdge = it.swipeEdge }
-            screen = Screen.Home
+            screen = parentOf(screen)
             back.animateTo(0f, tween(280))
         } catch (e: CancellationException) {
             back.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
@@ -201,7 +207,7 @@ private fun AppRoot() {
             when {
                 targetState == Screen.Signal -> (fadeIn(tween(300)) + scaleIn(tween(380), initialScale = 0.92f)) togetherWith fadeOut(tween(200))
                 initialState == Screen.Signal -> fadeIn(tween(300)) togetherWith (fadeOut(tween(250)) + scaleOut(tween(300), targetScale = 1.06f))
-                targetState == Screen.Home -> (slideInHorizontally(spec) { -it / 4 } + fadeIn(tween(300))) togetherWith (slideOutHorizontally(spec) { it / 3 } + fadeOut(tween(200)))
+                targetState.depth < initialState.depth -> (slideInHorizontally(spec) { -it / 4 } + fadeIn(tween(300))) togetherWith (slideOutHorizontally(spec) { it / 3 } + fadeOut(tween(200)))
                 else -> (slideInHorizontally(spec) { it / 3 } + fadeIn(tween(300))) togetherWith (slideOutHorizontally(spec) { -it / 4 } + fadeOut(tween(200)))
             }
         },
@@ -209,8 +215,14 @@ private fun AppRoot() {
     when (current) {
         Screen.Signal -> SignalFinderScreen { screen = Screen.Home } // full-bleed: handles its own insets
         else -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-            if (current == Screen.Home) HomeScreen(cfg, { update(it) }, { screen = Screen.Settings }, { screen = Screen.Signal })
-            else SettingsScreen(cfg, { update(it) }) { screen = Screen.Home }
+            when (current) {
+                Screen.Home -> HomeScreen(cfg, { update(it) }, { screen = Screen.Settings }, { screen = Screen.Signal }, { screen = Screen.Devices })
+                Screen.Settings -> SettingsScreen(cfg, { update(it) }) { screen = Screen.Home }
+                Screen.Devices -> DevicesScreen(cfg, { screen = Screen.Home }) { selectedMac = it; screen = Screen.Device }
+                Screen.Device -> DeviceScreen(selectedMac, { screen = Screen.Devices }) { screen = Screen.Requests }
+                Screen.Requests -> RequestsScreen(selectedMac) { screen = Screen.Device }
+                Screen.Signal -> {}
+            }
         }
     }
     }
@@ -329,7 +341,7 @@ private fun PowerButton(running: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun TopBar(title: String, onBack: (() -> Unit)?, action: (@Composable () -> Unit)? = null) {
+internal fun TopBar(title: String, onBack: (() -> Unit)?, action: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) {
             IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
@@ -344,7 +356,7 @@ private fun TopBar(title: String, onBack: (() -> Unit)?, action: (@Composable ()
 // ------------------------------------------------------------------------------------------ home
 
 @Composable
-private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: () -> Unit, onOpenSignal: () -> Unit) {
+private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: () -> Unit, onOpenSignal: () -> Unit, onOpenDevices: () -> Unit) {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val running by TetherState.running.collectAsState()
@@ -390,7 +402,7 @@ private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: ()
     val optState by TetherState.optimize.collectAsState()
     val optFailure = (optState as? OptStatus.Failed)?.reason
     LaunchedEffect(optFailure) {
-        optFailure?.let { Notices.show(Notice(Icons.Rounded.Block, "Performance mode problem", it)) }
+        optFailure?.let { Notices.show(Notice(Icons.Rounded.Block, "Device monitor problem", it)) }
     }
     val on = running && h is HotspotStatus.On
     val title = when {
@@ -422,21 +434,26 @@ private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: ()
                 ) { Text(it, style = MaterialTheme.typography.headlineMedium) }
                 // Two fixed-height, single-line slots, so the screen never grows or shrinks when the text changes.
                 val muted = MaterialTheme.colorScheme.onSurfaceVariant
-                Box(Modifier.height(24.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.height(40.dp), contentAlignment = Alignment.Center) {
                     when {
                         h is HotspotStatus.Failed && running ->
                             Text("Tap the button to stop and try again", style = MaterialTheme.typography.bodyLarge, color = muted, maxLines = 1)
-                        on -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Rounded.Group, null, Modifier.size(20.dp), tint = muted)
+                        on -> Row(
+                            Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.primaryContainer)
+                                .clickable(onClickLabel = "Open devices", role = Role.Button, onClick = onOpenDevices).padding(start = 16.dp, end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Rounded.Group, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                             Text(
-                                if (clients == 1) "1 device connected" else "$clients devices connected",
-                                style = MaterialTheme.typography.bodyLarge, color = muted, maxLines = 1,
+                                if (clients == 1) "1 device" else "$clients devices",
+                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1,
                             )
+                            Icon(Icons.Rounded.ChevronRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                         }
                         !running -> Text("Tap to start sharing", style = MaterialTheme.typography.bodyLarge, color = muted, maxLines = 1)
                     }
                 }
-                val optLine = (optState as? OptStatus.On)?.message
+                val optLine = (optState as? OptStatus.On)?.message?.takeIf { it.isNotBlank() }
                 val rootLine = if (running && optLine != null) optLine else if (running && cfg.root) when (val r = rootState) {
                     is RootStatus.Failed -> "Root mode failed. Turn it off to go on without it."
                     is RootStatus.Waiting -> r.reason
@@ -577,6 +594,8 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
             ToggleRow(Icons.Rounded.SwapVert, "Mobile data only", "Never use Wi-Fi as the source", cfg.cellular, !running) { update(cfg.copy(cellular = it)) }
             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.surfaceVariant)
             ToggleRow(Icons.Rounded.Speed, "Performance mode", "Ping first while someone games, full speed for downloads. Needs Root mode.", cfg.optimize, !running) { update(cfg.copy(optimize = it)) }
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+            ToggleRow(Icons.Rounded.Shield, "Block ads and trackers", "Known ad domains get no answer, for every device. Needs Root mode.", cfg.adblock, !running) { update(cfg.copy(adblock = it)) }
             Spacer(Modifier.height(4.dp))
         }
 

@@ -51,6 +51,9 @@ class TetherService : Service() {
             if (android.os.Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0,
         )
         cfg = ConfigStore(this).load()
+        Devices.init(this)
+        Devices.adblock = cfg.adblock
+        Devices.log.clearAll()
         if (cfg.hotspot && !(ConfigStore.validHotspotName(cfg.hotspotName) && ConfigStore.validHotspotPass(cfg.hotspotPass))) {
             TetherState.log("Refusing to start: invalid hotspot name or password")
             shutdown(); return
@@ -101,10 +104,7 @@ class TetherService : Service() {
                             if (cfg.root && root == null) {
                                 root = RootTether(this, cfg.cellular) { rs ->
                                     TetherState.root.value = rs
-                                    if (cfg.optimize) when (rs) {
-                                        is RootStatus.On -> startQos(st.iface, rs.upstream)
-                                        else -> {}
-                                    }
+                                    if (rs is RootStatus.On) startQos(st.iface, rs.upstream)
                                     refreshNotification()
                                 }
                                     .also { r -> r.start(st.iface) }
@@ -127,7 +127,7 @@ class TetherService : Service() {
         val cur = qos
         if (cur != null && cur.clientIface == clientIface && cur.outIface == outIface) return
         runCatching { cur?.stop() }
-        qos = QosEngine(clientIface, outIface) { os -> TetherState.optimize.value = os; refreshNotification() }.also { it.start() }
+        qos = QosEngine(clientIface, outIface, cfg.optimize, { os -> TetherState.optimize.value = os; refreshNotification() }, ::notifyConnected).also { it.start() }
     }
 
     private fun refreshNotification() {
@@ -164,6 +164,15 @@ class TetherService : Service() {
         super.onDestroy()
     }
 
+    private fun notifyConnected(d: Device) {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(DEVICE_CHANNEL, "Device alerts", NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        nm.notify(1000 + (d.mac.hashCode() and 0xfff), Notification.Builder(this, DEVICE_CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_tether).setContentTitle("${d.name} connected")
+            .setContentText("${d.ip} joined your hotspot").setContentIntent(open).setAutoCancel(true).build())
+    }
+
     private fun createChannel() {
         val ch = NotificationChannel(CHANNEL, "Proxy status", NotificationManager.IMPORTANCE_LOW)
         getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
@@ -187,6 +196,7 @@ class TetherService : Service() {
     }
 
     companion object {
+        const val DEVICE_CHANNEL = "devices"
         const val ACTION_START = "dev.itsricky.sockstether.START"
         const val ACTION_STOP = "dev.itsricky.sockstether.STOP"
         private const val CHANNEL = "proxy"

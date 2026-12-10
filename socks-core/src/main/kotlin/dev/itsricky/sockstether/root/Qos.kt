@@ -60,7 +60,7 @@ object Qos {
     }
 
     /** What to limit right now: bits per second per direction, per device. Null means unlimited. */
-    data class Cap(val downBps: Long?, val upBps: Long?)
+    data class Cap(val downBps: Long?, val upBps: Long?, val blocked: Boolean = false)
     data class Decision(val caps: Map<String, Cap>, val summary: String, val gaming: Boolean, val bulk: Boolean)
 
     /**
@@ -76,10 +76,15 @@ object Qos {
         var fraction = START_FRACTION
             private set
 
-        fun update(nowMs: Long, rates: Map<String, Rates>, rttMs: Int?): Decision {
+        fun kindOf(ip: String): Kind = devs[ip]?.kind ?: Kind.IDLE
+
+        /** [forced] pins a device to GAME or BULK regardless of what its traffic looks like. */
+        fun update(nowMs: Long, rates: Map<String, Rates>, rttMs: Int?, forced: Map<String, Kind> = emptyMap()): Decision {
             devs.keys.retainAll(rates.keys)
             for ((ip, r) in rates) {
                 val d = devs.getOrPut(ip) { Dev() }
+                val pin = forced[ip]
+                if (pin != null) { d.kind = pin; d.pending = 0; if (pin == Kind.GAME) d.lastGame = nowMs else d.lastBulk = nowMs; continue }
                 when (val raw = classify(r)) {
                     Kind.GAME, Kind.BULK -> {
                         if (raw == Kind.GAME) d.lastGame = nowMs else d.lastBulk = nowMs
@@ -98,6 +103,8 @@ object Qos {
             if (rttMs != null) rtts.addLast(nowMs to rttMs)
             while (rtts.isNotEmpty() && nowMs - rtts.first().first > RTT_WINDOW_MS) rtts.removeFirst()
 
+            // a device with no traffic reading yet can still be pinned
+            for ((ip, k) in forced) if (ip !in rates) devs.getOrPut(ip) { Dev() }.kind = k
             val gaming = devs.values.any { it.kind == Kind.GAME }
             val bulkIps = devs.filter { it.value.kind == Kind.BULK }.keys.sorted()
             if (!gaming || bulkIps.isEmpty()) {
@@ -195,10 +202,26 @@ echo "== END"
             appendLine("\$IPT -F $CAP_CHAIN")
             for ((ip, c) in caps) {
                 require(validIp(ip)) { "bad ip" }
+                if (c.blocked) {
+                    appendLine("\$IPT -A $CAP_CHAIN -o $clientIface -d $ip -j DROP")
+                    appendLine("\$IPT -A $CAP_CHAIN -i $clientIface -s $ip -j DROP")
+                    continue
+                }
                 c.downBps?.let { limitRules("-o $clientIface -d $ip", it) }
                 c.upBps?.let { limitRules("-i $clientIface -s $ip", it) }
             }
         }
+    }
+
+    /** Combines the automatic limits with the user's own (per device, per direction the stricter wins; blocked wins over all). */
+    fun mergeCaps(auto: Map<String, Cap>, user: Map<String, Cap>): Map<String, Cap> {
+        fun low(a: Long?, b: Long?) = if (a == null) b else if (b == null) a else min(a, b)
+        val out = HashMap<String, Cap>(auto)
+        for ((ip, u) in user) {
+            val a = auto[ip]
+            out[ip] = if (a == null) u else Cap(low(a.downBps, u.downBps), low(a.upBps, u.upBps), a.blocked || u.blocked)
+        }
+        return out
     }
 
     private fun StringBuilder.limitRules(match: String, bps: Long) {
@@ -219,7 +242,7 @@ done
 
     // ---------------------------------------------------------------------------------------------- parsing
 
-    data class Reading(val clients: List<String>, val counters: Map<String, Counters>, val rttMs: Int?)
+    data class Reading(val clients: List<String>, val counters: Map<String, Counters>, val rttMs: Int?, val macs: Map<String, String> = emptyMap())
 
     fun parseReading(output: String): Reading {
         val sections = HashMap<String, MutableList<String>>()
@@ -233,6 +256,12 @@ done
             if (t.isNotEmpty() && validIp(t[0]) && t.last() != "FAILED") t[0] else null
         }.distinct()
 
+        val macs = HashMap<String, String>()
+        for (l in sections["NEIGH"] ?: emptyList()) {
+            val t = l.trim().split(Regex("\\s+"))
+            val i = t.indexOf("lladdr")
+            if (t.isNotEmpty() && validIp(t[0]) && i >= 0 && i + 1 < t.size && Regex("^[0-9a-fA-F:]{17}$").matches(t[i + 1])) macs[t[0]] = t[i + 1].lowercase()
+        }
         val up = HashMap<String, LongArray>() // bytes, pkts, udpPkts
         val down = HashMap<String, LongArray>()
         for (l in sections["COUNTERS"] ?: emptyList()) {
@@ -256,6 +285,6 @@ done
             Counters(upBytes = u[0], upPkts = u[1], upUdpPkts = u[2], downBytes = d[0], downPkts = d[1], downUdpPkts = d[2])
         }
         val rtt = Regex("time=([0-9.]+)").find((sections["RTT"] ?: emptyList()).joinToString("\n"))?.groupValues?.get(1)?.toDoubleOrNull()?.toInt()
-        return Reading(clients, counters, rtt)
+        return Reading(clients, counters, rtt, macs)
     }
 }

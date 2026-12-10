@@ -21,6 +21,8 @@ data class Config(
     val proxy: Boolean = true,
     /** Needs root: while sharing, stop everything else on the phone and lock the screen to this app. */
     val optimize: Boolean = false,
+    /** Root mode only: answer known ad and tracker domains with "no such name" for every device. */
+    val adblock: Boolean = false,
 ) {
     /**
      * With our own Wi-Fi Direct network on, the proxy login is fixed to "tether" + the Wi-Fi password,
@@ -59,6 +61,7 @@ class ConfigStore(ctx: Context) {
             root = sp.getBoolean("root", d.root),
             proxy = sp.getBoolean("proxy", d.proxy),
             optimize = sp.getBoolean("optimize", d.optimize),
+            adblock = sp.getBoolean("adblock", d.adblock),
         ).copy(hotspot = true) // the own Wi-Fi network is always on in the new design
     }
 
@@ -68,7 +71,7 @@ class ConfigStore(ctx: Context) {
             .putString("user", c.user).putString("pass", c.pass)
             .putBoolean("cellular", c.cellular).putBoolean("hotspot", c.hotspot)
             .putString("hotspotName", c.hotspotName).putString("hotspotPass", c.hotspotPass)
-            .putBoolean("root", c.root).putBoolean("proxy", c.proxy).putBoolean("optimize", c.optimize)
+            .putBoolean("root", c.root).putBoolean("proxy", c.proxy).putBoolean("optimize", c.optimize).putBoolean("adblock", c.adblock)
             .apply()
     }
 
