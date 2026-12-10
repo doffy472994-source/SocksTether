@@ -29,6 +29,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.SignalCellularOff
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -118,6 +127,9 @@ internal fun SignalFinderScreen(onClose: () -> Unit) {
             delay(1000)
         }
     }
+    LaunchedEffect(error) {
+        error?.let { Notices.show(Notice(Icons.Rounded.SignalCellularOff, "Can't read signal", it, onDismiss = { SignalSurvey.error.value = null })) }
+    }
     BackHandler { if (showSpots) showSpots = false else onClose() }
 
     if (showSpots) {
@@ -166,11 +178,10 @@ internal fun SignalFinderScreen(onClose: () -> Unit) {
                 )
             }
 
-            error?.let { Text(it, color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp)) }
-            Text(
-                r?.let { "${it.dbm} dBm" } ?: "—",
-                color = Color.White, fontSize = 60.sp, fontWeight = FontWeight.Light,
-            )
+            AnimatedContent(
+                r?.let { "${it.dbm} dBm" } ?: "—", label = "dbm",
+                transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(150)) },
+            ) { Text(it, color = Color.White, fontSize = 60.sp, fontWeight = FontWeight.Light) }
             Text(
                 r?.let { "${SignalSurvey.quality(it.dbm)} · ${it.tech}" } ?: "",
                 color = Color.White.copy(alpha = 0.72f), fontSize = 30.sp, fontWeight = FontWeight.Light,
@@ -227,13 +238,16 @@ private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, l
 /** Four big rounded bars, filled up to [level] (0 to 4), like the phone's own signal icon. */
 @Composable
 private fun SignalBars(level: Int) {
+    val fills = (0 until 4).map { k ->
+        animateFloatAsState(if (k < level.coerceIn(0, 4)) 1f else 0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow), label = "bar$k").value
+    }
     Canvas(Modifier.size(width = 242.dp, height = 240.dp)) {
         val u = size.width / 242f
         val heights = floatArrayOf(70f, 120f, 170f, 220f)
         for (k in 0 until 4) {
-            val h = heights[k] * u
+            val h = heights[k] * u * (0.94f + 0.06f * fills[k])
             drawRoundRect(
-                color = if (k < level.coerceIn(0, 4)) Color.White else Color.White.copy(alpha = 0.28f),
+                color = Color.White.copy(alpha = 0.28f + 0.72f * fills[k].coerceIn(0f, 1f)),
                 topLeft = Offset(k * 66f * u, size.height - h),
                 size = Size(44f * u, h),
                 cornerRadius = CornerRadius(14f * u),
@@ -284,6 +298,7 @@ private fun SpotsScreen(spots: List<Spot>, onBack: () -> Unit, onFindMore: () ->
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 4.dp),
             ) {
                 ranked.forEachIndexed { i, s ->
+                    Reveal(minOf(i, 8)) { Column {
                     if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.surfaceVariant)
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(
@@ -313,6 +328,7 @@ private fun SpotsScreen(spots: List<Spot>, onBack: () -> Unit, onFindMore: () ->
                             },
                         ) { Text(if (testingId == s.id) "Testing…" else "Speed test") }
                     }
+                    } }
                 }
             }
             if (failed) Text("Speed test failed. Is mobile data on?", color = MaterialTheme.colorScheme.error)

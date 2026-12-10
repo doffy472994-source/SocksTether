@@ -1,5 +1,34 @@
 package dev.itsricky.sockstether
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material.icons.rounded.GppMaybe
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -105,8 +134,13 @@ class MainActivity : ComponentActivity() {
                 dark -> darkColorScheme()
                 else -> lightColorScheme()
             }
-            MaterialTheme(colorScheme = scheme) {
-                Surface(Modifier.fillMaxSize()) { AppRoot() }
+            MaterialTheme(colorScheme = scheme, typography = AppTypography) {
+                CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = AppFont)) {
+                    Surface(Modifier.fillMaxSize()) {
+                        AppRoot()
+                        NoticeHost()
+                    }
+                }
             }
         }
     }
@@ -128,12 +162,25 @@ private fun AppRoot() {
     fun update(c: Config) { cfg = c; store.save(c) }
     var screen by remember { mutableStateOf(Screen.Home) }
     BackHandler(enabled = screen != Screen.Home) { screen = Screen.Home }
-    when (screen) {
+    AnimatedContent(
+        screen, Modifier.fillMaxSize(), label = "screen",
+        transitionSpec = {
+            val spec = tween<androidx.compose.ui.unit.IntOffset>(380)
+            when {
+                targetState == Screen.Signal -> (fadeIn(tween(300)) + scaleIn(tween(380), initialScale = 0.92f)) togetherWith fadeOut(tween(200))
+                initialState == Screen.Signal -> fadeIn(tween(300)) togetherWith (fadeOut(tween(250)) + scaleOut(tween(300), targetScale = 1.06f))
+                targetState == Screen.Home -> (slideInHorizontally(spec) { -it / 4 } + fadeIn(tween(300))) togetherWith (slideOutHorizontally(spec) { it / 3 } + fadeOut(tween(200)))
+                else -> (slideInHorizontally(spec) { it / 3 } + fadeIn(tween(300))) togetherWith (slideOutHorizontally(spec) { -it / 4 } + fadeOut(tween(200)))
+            }
+        },
+    ) { current ->
+    when (current) {
         Screen.Signal -> SignalFinderScreen { screen = Screen.Home } // full-bleed: handles its own insets
         else -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-            if (screen == Screen.Home) HomeScreen(cfg, { update(it) }, { screen = Screen.Settings }, { screen = Screen.Signal })
+            if (current == Screen.Home) HomeScreen(cfg, { update(it) }, { screen = Screen.Settings }, { screen = Screen.Signal })
             else SettingsScreen(cfg, { update(it) }) { screen = Screen.Home }
         }
+    }
     }
 }
 
@@ -155,11 +202,15 @@ internal fun Section(title: String, content: @Composable ColumnScope.() -> Unit)
 }
 
 @Composable
-private fun IconBadge(icon: ImageVector) {
+private fun IconBadge(icon: ImageVector, active: Boolean = false) {
+    val scheme = MaterialTheme.colorScheme
+    val bg by animateColorAsState(if (active) scheme.primary else scheme.primaryContainer, tween(300), label = "badge")
+    val fg by animateColorAsState(if (active) scheme.onPrimary else scheme.onPrimaryContainer, tween(300), label = "badgeIcon")
+    val pop by animateFloatAsState(if (active) 1.1f else 1f, spring(Spring.DampingRatioMediumBouncy), label = "badgePop")
     Box(
-        Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+        Modifier.size(40.dp).graphicsLayer { scaleX = pop; scaleY = pop }.clip(CircleShape).background(bg),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+    ) { Icon(icon, null, Modifier.size(22.dp), tint = fg) }
 }
 
 @Composable
@@ -181,12 +232,46 @@ private fun ToggleRow(icon: ImageVector, title: String, sub: String, checked: Bo
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        IconBadge(icon)
+        IconBadge(icon, checked)
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+    }
+}
+
+/** The big power circle: springs when pressed, fills with colour when on, and pulses a soft ring while sharing. */
+@Composable
+private fun PowerButton(running: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val press by animateFloatAsState(if (pressed) 0.92f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium), label = "press")
+    val fill by animateColorAsState(if (running) scheme.primary else scheme.primaryContainer, tween(350), label = "fill")
+    val iconColor by animateColorAsState(if (running) scheme.onPrimary else scheme.onPrimaryContainer, tween(350), label = "icon")
+    val ring by animateFloatAsState(if (running) 1f else 0f, tween(450), label = "ring")
+    val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
+        1f, 1.14f, infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "pulseScale",
+    )
+    Box(Modifier.size(176.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(176.dp).graphicsLayer {
+                val k = if (running) pulse else 1f
+                scaleX = k * (0.82f + 0.18f * ring); scaleY = scaleX; alpha = ring
+            }.clip(CircleShape).background(scheme.primaryContainer),
+        )
+        Box(
+            Modifier.size(144.dp).graphicsLayer { scaleX = press; scaleY = press }.clip(CircleShape).background(fill)
+                .clickable(source, LocalIndication.current, onClickLabel = if (running) "Stop sharing" else "Start sharing", role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            val spin by animateFloatAsState(if (running) 360f else 0f, tween(600), label = "spin")
+            Icon(
+                Icons.Rounded.PowerSettingsNew, if (running) "Stop sharing" else "Start sharing",
+                Modifier.size(56.dp).graphicsLayer { rotationZ = spin }, tint = iconColor,
+            )
+        }
     }
 }
 
@@ -213,7 +298,6 @@ private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: ()
     val hotspot by TetherState.hotspot.collectAsState()
     val rootState by TetherState.root.collectAsState()
     val clients by TetherState.clients.collectAsState()
-    var error by remember { mutableStateOf<String?>(null) }
 
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         startTether(ctx) // the hotspot reports its own error if its permission was refused
@@ -221,13 +305,16 @@ private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: ()
 
     fun onToggle() {
         if (running) { stopTether(ctx); return }
-        error = when {
+        val problem = when {
             cfg.proxy && cfg.port !in 1024..65535 -> "Proxy port must be between 1024 and 65535 (see Settings)."
             !ConfigStore.validHotspotName(cfg.hotspotName) -> "Network name: 1–22 letters, digits, - or _ (see Settings)."
             !ConfigStore.validHotspotPass(cfg.hotspotPass) -> "Wi-Fi password must be 8–63 characters (see Settings)."
             else -> null
         }
-        if (error != null) return
+        if (problem != null) {
+            Notices.show(Notice(Icons.Rounded.Tune, "Check your settings", problem, "Open settings", onOpenSettings))
+            return
+        }
         val wanted = buildList {
             if (Build.VERSION.SDK_INT >= 33) {
                 add(Manifest.permission.POST_NOTIFICATIONS)
@@ -238,6 +325,15 @@ private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: ()
     }
 
     val h = hotspot
+    // pop up a notice whenever the hotspot or root mode reports a new failure
+    val hotspotFailure = (h as? HotspotStatus.Failed)?.reason
+    LaunchedEffect(hotspotFailure) {
+        hotspotFailure?.let { Notices.show(Notice(Icons.Rounded.WifiOff, "Hotspot couldn't start", it)) }
+    }
+    val rootFailure = (rootState as? RootStatus.Failed)?.reason
+    LaunchedEffect(rootFailure) {
+        rootFailure?.let { Notices.show(Notice(Icons.Rounded.GppMaybe, "Root mode problem", it)) }
+    }
     val on = running && h is HotspotStatus.On
     val title = when {
         !running -> "Ready"
@@ -260,28 +356,15 @@ private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: ()
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(28.dp),
         ) {
-            Box(
-                Modifier.size(176.dp).clip(CircleShape)
-                    .background(if (running) MaterialTheme.colorScheme.primaryContainer else Color.Transparent),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    Modifier.size(144.dp).clip(CircleShape)
-                        .background(if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer)
-                        .clickable(onClickLabel = if (running) "Stop sharing" else "Start sharing", role = Role.Button, onClick = ::onToggle),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Rounded.PowerSettingsNew, if (running) "Stop sharing" else "Start sharing", Modifier.size(56.dp),
-                        tint = if (running) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                }
-            }
+            PowerButton(running, onClick = ::onToggle)
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.headlineMedium)
+                AnimatedContent(
+                    title, label = "title",
+                    transitionSpec = { (fadeIn(tween(250)) + scaleIn(tween(250), initialScale = 0.9f)) togetherWith fadeOut(tween(150)) },
+                ) { Text(it, style = MaterialTheme.typography.headlineMedium) }
                 when {
                     h is HotspotStatus.Failed && running ->
-                        Text(h.reason, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+                        Text("Tap the button to stop and try again", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     on -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.Group, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
@@ -292,30 +375,34 @@ private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: ()
                     !running -> Text("Tap to start sharing", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (running && cfg.root) when (val r = rootState) {
-                    is RootStatus.Failed -> Text(r.reason, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+                    is RootStatus.Failed -> Text("Root mode failed. Turn it off in Home to continue without it.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                     is RootStatus.Waiting -> Text(r.reason, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                     RootStatus.Starting -> Text("Setting up root mode…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     is RootStatus.On -> Text("Root mode on. Just join the Wi-Fi.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                     RootStatus.Off -> {}
                 }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
             }
         }
 
         // Wi-Fi network
         val ssid = if (h is HotspotStatus.On) h.ssid else "DIRECT-ST-${cfg.hotspotName}"
         val pass = if (h is HotspotStatus.On) h.password else cfg.hotspotPass
-        SurfaceCard {
+        Reveal(1) { SurfaceCard {
             Row(
-                Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                Modifier.padding(horizontal = 20.dp, vertical = 16.dp).animateContentSize(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                if (on) {
-                    val qr = remember(ssid, pass) { Qr.wifi(ssid, pass).asImageBitmap() }
-                    Image(qr, "Wi-Fi QR code", Modifier.size(96.dp).clip(RoundedCornerShape(12.dp)))
-                } else {
-                    FilledTonalIconButton(onOpenSettings) { Icon(Icons.Rounded.Edit, "Edit network") }
+                AnimatedContent(
+                    on, label = "qr",
+                    transitionSpec = { (fadeIn(tween(300)) + scaleIn(spring(Spring.DampingRatioMediumBouncy), initialScale = 0.6f)) togetherWith (fadeOut(tween(150)) + scaleOut(targetScale = 0.8f)) },
+                ) { showQr ->
+                    if (showQr) {
+                        val qr = remember(ssid, pass) { Qr.wifi(ssid, pass).asImageBitmap() }
+                        Image(qr, "Wi-Fi QR code", Modifier.size(96.dp).clip(RoundedCornerShape(12.dp)))
+                    } else {
+                        FilledTonalIconButton(onOpenSettings) { Icon(Icons.Rounded.Edit, "Edit network") }
+                    }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -336,21 +423,23 @@ private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: ()
                     }
                 }
             }
-        }
+        } }
 
         // options
-        SurfaceCard {
+        Reveal(2) { SurfaceCard {
             Spacer(Modifier.height(4.dp))
             ToggleRow(Icons.Rounded.Bolt, "Root mode", "Normal internet, no proxy", cfg.root, !running) { update(cfg.copy(root = it)) }
             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.surfaceVariant)
             ToggleRow(Icons.Rounded.SwapVert, "Mobile data only", "Never use Wi-Fi as the source", cfg.cellular, !running) { update(cfg.copy(cellular = it)) }
             Spacer(Modifier.height(4.dp))
-        }
+        } }
 
-        FilledTonalButton(onOpenSignal, Modifier.fillMaxWidth().height(48.dp)) {
-            Icon(Icons.Rounded.MyLocation, null, Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Find the best signal spot")
+        Reveal(3) {
+            FilledTonalButton(onOpenSignal, Modifier.fillMaxWidth().height(48.dp)) {
+                Icon(Icons.Rounded.MyLocation, null, Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Find the best signal spot")
+            }
         }
     }
 }
