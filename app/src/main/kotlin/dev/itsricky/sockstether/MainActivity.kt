@@ -541,8 +541,15 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
             Spacer(Modifier.height(12.dp))
         }
 
-        if (log.isNotEmpty()) Section("Log") {
-            Text(log.takeLast(14).joinToString("\n"), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+        Section("Log") {
+            // fixed height, so the page is the same size whether or not there is anything to show
+            Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.BottomStart) {
+                Text(
+                    if (log.isEmpty()) "Nothing yet. Start sharing to see what happens here." else log.takeLast(14).joinToString("\n"),
+                    fontFamily = FontFamily.Monospace, fontSize = 11.sp, maxLines = 14, overflow = TextOverflow.Ellipsis,
+                    color = if (log.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
+                )
+            }
         }
 
         Text(
