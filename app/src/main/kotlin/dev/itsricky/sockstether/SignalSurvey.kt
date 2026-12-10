@@ -71,15 +71,31 @@ object SignalSurvey {
         }
     }
 
-    /** Saves the average of the last [windowMs] of readings as a named spot. */
-    fun saveSpot(name: String, windowMs: Long = 8_000): Boolean {
+    /** Saves the average of the last [windowMs] of readings as a named spot, or returns null if there were none. */
+    fun saveSpot(name: String, windowMs: Long = 8_000): Spot? {
         val now = System.currentTimeMillis()
         val pts = synchronized(recent) { recent.filter { now - it.first <= windowMs } }
-        if (pts.isEmpty()) return false
+        if (pts.isEmpty()) return null
         val avg = pts.map { it.second }.average().toInt()
         val tech = pts.groupingBy { it.third }.eachCount().maxByOrNull { it.value }?.key ?: "?"
-        spots.value = spots.value + Spot(nextId++, name, avg, tech)
-        return true
+        val spot = Spot(nextId++, name, avg, tech)
+        spots.value = spots.value + spot
+        return spot
+    }
+
+    fun rename(id: Int, name: String) {
+        spots.value = spots.value.map { if (it.id == id) it.copy(name = name) else it }
+    }
+
+    /** +1 if the last few seconds are clearly stronger than the few before, -1 if weaker, 0 if about the same, null if too little data. */
+    fun trend(): Int? {
+        val now = System.currentTimeMillis()
+        val pts = synchronized(recent) { recent.toList() }
+        val newer = pts.filter { now - it.first <= 4_000 }.map { it.second }
+        val older = pts.filter { now - it.first in 4_001..8_000 }.map { it.second }
+        if (newer.size < 2 || older.size < 2) return null
+        val d = newer.average() - older.average()
+        return when { d >= 2 -> 1; d <= -2 -> -1; else -> 0 }
     }
 
     fun setSpeed(id: Int, mbps: Double?) {

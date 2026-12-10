@@ -106,7 +106,7 @@ class MainActivity : ComponentActivity() {
                 else -> lightColorScheme()
             }
             MaterialTheme(colorScheme = scheme) {
-                Surface(Modifier.fillMaxSize().safeDrawingPadding()) { AppRoot() }
+                Surface(Modifier.fillMaxSize()) { AppRoot() }
             }
         }
     }
@@ -129,9 +129,11 @@ private fun AppRoot() {
     var screen by remember { mutableStateOf(Screen.Home) }
     BackHandler(enabled = screen != Screen.Home) { screen = Screen.Home }
     when (screen) {
-        Screen.Home -> HomeScreen(cfg, { update(it) }, { screen = Screen.Settings }, { screen = Screen.Signal })
-        Screen.Settings -> SettingsScreen(cfg, { update(it) }) { screen = Screen.Home }
-        Screen.Signal -> SignalScreen { screen = Screen.Home }
+        Screen.Signal -> SignalFinderScreen { screen = Screen.Home } // full-bleed: handles its own insets
+        else -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+            if (screen == Screen.Home) HomeScreen(cfg, { update(it) }, { screen = Screen.Settings }, { screen = Screen.Signal })
+            else SettingsScreen(cfg, { update(it) }) { screen = Screen.Home }
+        }
     }
 }
 
@@ -451,18 +453,5 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
         )
-    }
-}
-
-// ------------------------------------------------------------------------------------------ signal finder
-
-@Composable
-private fun SignalScreen(onBack: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        TopBar("Signal finder", onBack)
-        SignalFinderSection()
     }
 }
