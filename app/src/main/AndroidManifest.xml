@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Signal finder: reading mobile signal strength -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <!-- Needed by LocalOnlyHotspot: NEARBY_WIFI_DEVICES on Android 13+, location before that -->
     <uses-permission
         android:name="android.permission.NEARBY_WIFI_DEVICES"

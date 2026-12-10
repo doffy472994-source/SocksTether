@@ -92,7 +92,7 @@ private fun fmtBytes(b: Long): String = when {
 }
 
 @Composable
-private fun Section(title: String, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+internal fun Section(title: String, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
@@ -223,6 +223,8 @@ private fun MainScreen() {
                 )
             }
         }
+
+        SignalFinderSection()
 
         Section("Settings") {
             OutlinedTextField(
