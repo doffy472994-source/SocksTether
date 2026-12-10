@@ -118,6 +118,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -362,24 +363,31 @@ private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: ()
                     title, label = "title",
                     transitionSpec = { (fadeIn(tween(250)) + scaleIn(tween(250), initialScale = 0.9f)) togetherWith fadeOut(tween(150)) },
                 ) { Text(it, style = MaterialTheme.typography.headlineMedium) }
-                when {
-                    h is HotspotStatus.Failed && running ->
-                        Text("Tap the button to stop and try again", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    on -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.Group, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            if (clients == 1) "1 device connected" else "$clients devices connected",
-                            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                // Two fixed-height, single-line slots, so the screen never grows or shrinks when the text changes.
+                val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                Box(Modifier.height(24.dp), contentAlignment = Alignment.Center) {
+                    when {
+                        h is HotspotStatus.Failed && running ->
+                            Text("Tap the button to stop and try again", style = MaterialTheme.typography.bodyLarge, color = muted, maxLines = 1)
+                        on -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.Group, null, Modifier.size(20.dp), tint = muted)
+                            Text(
+                                if (clients == 1) "1 device connected" else "$clients devices connected",
+                                style = MaterialTheme.typography.bodyLarge, color = muted, maxLines = 1,
+                            )
+                        }
+                        !running -> Text("Tap to start sharing", style = MaterialTheme.typography.bodyLarge, color = muted, maxLines = 1)
                     }
-                    !running -> Text("Tap to start sharing", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (running && cfg.root) when (val r = rootState) {
-                    is RootStatus.Failed -> Text("Root mode failed. Turn it off in Home to continue without it.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                    is RootStatus.Waiting -> Text(r.reason, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                    RootStatus.Starting -> Text("Setting up root mode…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    is RootStatus.On -> Text("Root mode on. Just join the Wi-Fi.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                    RootStatus.Off -> {}
+                val rootLine = if (running && cfg.root) when (val r = rootState) {
+                    is RootStatus.Failed -> "Root mode failed. Turn it off to go on without it."
+                    is RootStatus.Waiting -> r.reason
+                    RootStatus.Starting -> "Setting up root mode…"
+                    is RootStatus.On -> "Root mode on. Just join the Wi-Fi."
+                    RootStatus.Off -> ""
+                } else ""
+                Box(Modifier.height(20.dp).fillMaxWidth().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+                    Text(rootLine, style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                 }
             }
         }
@@ -389,12 +397,12 @@ private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: ()
         val pass = if (h is HotspotStatus.On) h.password else cfg.hotspotPass
         Reveal(1) { SurfaceCard {
             Row(
-                Modifier.padding(horizontal = 20.dp, vertical = 16.dp).animateContentSize(),
+                Modifier.padding(horizontal = 20.dp, vertical = 16.dp).height(96.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 AnimatedContent(
-                    on, label = "qr",
+                    on, Modifier.size(96.dp), contentAlignment = Alignment.Center, label = "qr",
                     transitionSpec = { (fadeIn(tween(300)) + scaleIn(spring(Spring.DampingRatioMediumBouncy), initialScale = 0.6f)) togetherWith (fadeOut(tween(150)) + scaleOut(targetScale = 0.8f)) },
                 ) { showQr ->
                     if (showQr) {

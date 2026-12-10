@@ -168,13 +168,10 @@ fun errorNotice(title: String, message: String, icon: ImageVector = Icons.Rounde
 
 // ------------------------------------------------------------------------------------------ motion
 
-/** Fades and slides its content up a moment after it first appears; [index] staggers a list of these. */
+/** Fades and slides its content up a moment after it first appears. It takes its space from the start, so the layout never shifts. */
 @Composable
 internal fun Reveal(index: Int, content: @Composable () -> Unit) {
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { delay(60L + index * 70L); visible = true }
-    AnimatedVisibility(
-        visible,
-        enter = fadeIn(tween(350)) + slideInVertically(tween(450)) { it / 5 },
-    ) { content() }
+    val t = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { delay(60L + index * 70L); t.animateTo(1f, tween(450)) }
+    Box(Modifier.graphicsLayer { alpha = t.value; translationY = (1f - t.value) * 24.dp.toPx() }) { content() }
 }
