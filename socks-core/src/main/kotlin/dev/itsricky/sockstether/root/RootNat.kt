@@ -19,6 +19,8 @@ object RootNat {
     const val NAT_POST_CHAIN = "ST_NAT_POST"
     const val NAT_PRE_CHAIN = "ST_NAT_PRE"
     const val TTL_CHAIN = "ST_TTL"
+    /** INPUT chain that lets clients reach our own DNS forwarder. */
+    const val IN_CHAIN = "ST_IN"
     /** TTL Android itself uses for packets it sends. */
     const val PHONE_TTL = 64
     const val RULE_PREF_FROM = 5000
@@ -42,6 +44,8 @@ object RootNat {
         val tableIface: String,
         val tableIfaceIndex: Int,
         val dnsServer: String,
+        /** If set ("ip:port"), clients' UDP DNS goes to our own forwarder there instead of straight to [dnsServer]. */
+        val dnsProxy: String? = null,
     ) {
         val upstreamTable: Int get() = NETD_TABLE_OFFSET + tableIfaceIndex
     }
@@ -60,6 +64,7 @@ object RootNat {
         require(validIface(p.tableIface)) { "bad table interface name: ${p.tableIface}" }
         require(CIDR.matches(p.subnet)) { "bad subnet: ${p.subnet}" }
         require(validIpv4(p.dnsServer)) { "bad DNS server: ${p.dnsServer}" }
+        p.dnsProxy?.let { require(Regex("^[0-9.]{7,15}:[0-9]{2,5}$").matches(it) && validIpv4(it.substringBefore(':'))) { "bad DNS proxy: $it" } }
         require(p.tableIfaceIndex in 1..100000) { "bad interface index: ${p.tableIfaceIndex}" }
     }
 
@@ -77,6 +82,8 @@ object RootNat {
     private fun teardownBody(): String = """
         IPT="iptables -w"
         while ${'$'}IPT -D FORWARD -j $FWD_CHAIN 2>/dev/null; do :; done
+        while ${'$'}IPT -D INPUT -j $IN_CHAIN 2>/dev/null; do :; done
+        ${'$'}IPT -F $IN_CHAIN 2>/dev/null; ${'$'}IPT -X $IN_CHAIN 2>/dev/null
         while ${'$'}IPT -t nat -D POSTROUTING -j $NAT_POST_CHAIN 2>/dev/null; do :; done
         while ${'$'}IPT -t nat -D PREROUTING -j $NAT_PRE_CHAIN 2>/dev/null; do :; done
         ${'$'}IPT -F $FWD_CHAIN 2>/dev/null; ${'$'}IPT -X $FWD_CHAIN 2>/dev/null
@@ -127,9 +134,14 @@ object RootNat {
             appendLine("step \$IPT -t nat -A $NAT_POST_CHAIN -s ${p.subnet} -o ${p.outIface} -j MASQUERADE")
             appendLine("step \$IPT -t nat -I POSTROUTING 1 -j $NAT_POST_CHAIN")
             appendLine("step \$IPT -t nat -N $NAT_PRE_CHAIN")
-            appendLine("step \$IPT -t nat -A $NAT_PRE_CHAIN -i ${p.clientIface} -p udp --dport 53 -j DNAT --to-destination ${p.dnsServer}:53")
+            appendLine("step \$IPT -t nat -A $NAT_PRE_CHAIN -i ${p.clientIface} -p udp --dport 53 -j DNAT --to-destination ${p.dnsProxy ?: "${p.dnsServer}:53"}")
             appendLine("step \$IPT -t nat -A $NAT_PRE_CHAIN -i ${p.clientIface} -p tcp --dport 53 -j DNAT --to-destination ${p.dnsServer}:53")
             appendLine("step \$IPT -t nat -I PREROUTING 1 -j $NAT_PRE_CHAIN")
+            p.dnsProxy?.let { px ->
+                appendLine("step \$IPT -N $IN_CHAIN")
+                appendLine("step \$IPT -A $IN_CHAIN -i ${p.clientIface} -p udp --dport ${px.substringAfter(':')} -j ACCEPT")
+                appendLine("step \$IPT -I INPUT 1 -j $IN_CHAIN")
+            }
             // Forwarded packets arrive one hop "older" than the phone's own. Stamp them with the TTL the
             // phone itself uses so they look like the phone's own traffic. Needs the xt_TTL kernel
             // module, so a failure here is reported (TTL_FIX=no) but doesn't stop the tether.
