@@ -7,7 +7,9 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import androidx.core.app.ServiceCompat
 import dev.itsricky.sockstether.socks.Credentials
@@ -23,6 +25,13 @@ class TetherService : Service() {
     private var root: RootTether? = null
     private var wake: PowerManager.WakeLock? = null
     private var cfg = Config()
+    private val handler = Handler(Looper.getMainLooper())
+    private val clientPoll = object : Runnable {
+        override fun run() {
+            hotspot?.requestClientCount { TetherState.clients.value = it }
+            handler.postDelayed(this, 3000)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -45,31 +54,35 @@ class TetherService : Service() {
             TetherState.log("Refusing to start: invalid hotspot name or password")
             shutdown(); return
         }
-        if (!cfg.hotspot && cfg.auth && (cfg.user.isEmpty() || cfg.pass.isEmpty())) {
+        if (cfg.proxy && !cfg.hotspot && cfg.auth && (cfg.user.isEmpty() || cfg.pass.isEmpty())) {
             TetherState.log("Refusing to start: authentication is on but username or password is empty")
             shutdown(); return
         }
 
-        val outbound: Outbound = if (cfg.cellular) CellularOutbound(this).also { it.start(); cellular = it } else DefaultOutbound()
-        val srv = Socks5Server(
-            port = cfg.port,
-            outbound = outbound,
-            credentials = cfg.proxyCredentials()?.let { (u, p) -> Credentials(u, p) },
-            clientAllowed = NetInfo::isLocalClient,
-            log = TetherState::log,
-        )
-        try {
-            srv.start()
-        } catch (e: IOException) {
-            TetherState.log("Couldn't listen on port ${cfg.port}: ${e.message}")
-            shutdown(); return
+        if (cfg.proxy) {
+            val outbound: Outbound = if (cfg.cellular) CellularOutbound(this).also { it.start(); cellular = it } else DefaultOutbound()
+            val srv = Socks5Server(
+                port = cfg.port,
+                outbound = outbound,
+                credentials = cfg.proxyCredentials()?.let { (u, p) -> Credentials(u, p) },
+                clientAllowed = NetInfo::isLocalClient,
+                log = TetherState::log,
+            )
+            try {
+                srv.start()
+            } catch (e: IOException) {
+                TetherState.log("Couldn't listen on port ${cfg.port}: ${e.message}")
+                shutdown(); return
+            }
+            server = srv
+            TetherState.server = srv
+            TetherState.log("SOCKS5 proxy listening on port ${cfg.port}")
+        } else if (cfg.cellular) {
+            cellular = CellularOutbound(this).also { it.start() } // keeps mobile data up for the hotspot
         }
-        server = srv
-        TetherState.server = srv
         TetherState.running.value = true
         wake = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sockstether:proxy").apply { acquire() }
-        TetherState.log("SOCKS5 proxy listening on port ${cfg.port}")
         refreshNotification()
 
         if (cfg.hotspot) {
@@ -79,6 +92,8 @@ class TetherService : Service() {
                     when (st) {
                         is HotspotStatus.On -> {
                             TetherState.log("Hotspot up: ${st.ssid}")
+                            handler.removeCallbacks(clientPoll)
+                            handler.post(clientPoll)
                             if (cfg.root && root == null) {
                                 root = RootTether(this, cfg.cellular) { rs -> TetherState.root.value = rs; refreshNotification() }
                                     .also { r -> r.start(st.iface) }
@@ -98,11 +113,13 @@ class TetherService : Service() {
     private fun refreshNotification() {
         val ip = NetInfo.localAddresses().firstOrNull { it.clientFacing }?.ip
         val rootOn = TetherState.root.value is RootStatus.On
-        val text = if (rootOn) "Root tethering on" else if (ip != null) "SOCKS5 on $ip:${cfg.port}" else "SOCKS5 on port ${cfg.port}"
+        val text = if (rootOn) "Root tethering on" else if (!cfg.proxy) "Hotspot on" else if (ip != null) "SOCKS5 on $ip:${cfg.port}" else "SOCKS5 on port ${cfg.port}"
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification(text))
     }
 
     private fun shutdown() {
+        handler.removeCallbacks(clientPoll)
+        TetherState.clients.value = 0
         runCatching { server?.stop() }
         runCatching { root?.stop() }
         runCatching { hotspot?.stop() }

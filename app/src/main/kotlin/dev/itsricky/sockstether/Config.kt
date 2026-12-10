@@ -17,6 +17,8 @@ data class Config(
     val hotspotPass: String = "",
     /** Needs root + the own Wi-Fi Direct network: NAT the clients straight to the internet (no proxy login, no PC app). */
     val root: Boolean = false,
+    /** Also run the SOCKS5 proxy (for the Windows app or per-app setups). */
+    val proxy: Boolean = true,
 ) {
     /**
      * With our own Wi-Fi Direct network on, the proxy login is fixed to "tether" + the Wi-Fi password,
@@ -53,7 +55,8 @@ class ConfigStore(ctx: Context) {
             hotspotName = sp.getString("hotspotName", d.hotspotName) ?: d.hotspotName,
             hotspotPass = hpass,
             root = sp.getBoolean("root", d.root),
-        )
+            proxy = sp.getBoolean("proxy", d.proxy),
+        ).copy(hotspot = true) // the own Wi-Fi network is always on in the new design
     }
 
     fun save(c: Config) {
@@ -62,7 +65,7 @@ class ConfigStore(ctx: Context) {
             .putString("user", c.user).putString("pass", c.pass)
             .putBoolean("cellular", c.cellular).putBoolean("hotspot", c.hotspot)
             .putString("hotspotName", c.hotspotName).putString("hotspotPass", c.hotspotPass)
-            .putBoolean("root", c.root)
+            .putBoolean("root", c.root).putBoolean("proxy", c.proxy)
             .apply()
     }
 

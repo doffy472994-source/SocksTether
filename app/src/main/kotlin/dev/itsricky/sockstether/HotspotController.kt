@@ -81,6 +81,14 @@ class HotspotController(ctx: Context) {
         }
     }
 
+    /** How many devices are joined to our group right now. */
+    @SuppressLint("MissingPermission")
+    fun requestClientCount(cb: (Int) -> Unit) {
+        val mgr = wpm ?: return
+        val ch = channel ?: return
+        try { mgr.requestGroupInfo(ch) { g -> cb(g?.clientList?.size ?: 0) } } catch (e: SecurityException) { }
+    }
+
     @SuppressLint("MissingPermission")
     fun stop() {
         val mgr = wpm ?: return

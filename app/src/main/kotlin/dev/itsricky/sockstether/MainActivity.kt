@@ -4,60 +4,94 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,7 +106,7 @@ class MainActivity : ComponentActivity() {
                 else -> lightColorScheme()
             }
             MaterialTheme(colorScheme = scheme) {
-                Surface(Modifier.safeDrawingPadding()) { MainScreen() }
+                Surface(Modifier.fillMaxSize().safeDrawingPadding()) { AppRoot() }
             }
         }
     }
@@ -84,17 +118,34 @@ private fun startTether(ctx: Context) =
 private fun stopTether(ctx: Context) =
     ctx.startService(Intent(ctx, TetherService::class.java).setAction(TetherService.ACTION_STOP))
 
-private fun fmtBytes(b: Long): String = when {
-    b >= 1L shl 30 -> "%.2f GB".format(b / (1L shl 30).toDouble())
-    b >= 1L shl 20 -> "%.1f MB".format(b / (1L shl 20).toDouble())
-    b >= 1L shl 10 -> "%.0f KB".format(b / 1024.0)
-    else -> "$b B"
-}
+private enum class Screen { Home, Settings, Signal }
 
 @Composable
-internal fun Section(title: String, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun AppRoot() {
+    val ctx = LocalContext.current
+    val store = remember { ConfigStore(ctx) }
+    var cfg by remember { mutableStateOf(store.load()) }
+    fun update(c: Config) { cfg = c; store.save(c) }
+    var screen by remember { mutableStateOf(Screen.Home) }
+    BackHandler(enabled = screen != Screen.Home) { screen = Screen.Home }
+    when (screen) {
+        Screen.Home -> HomeScreen(cfg, { update(it) }, { screen = Screen.Settings }, { screen = Screen.Signal })
+        Screen.Settings -> SettingsScreen(cfg, { update(it) }) { screen = Screen.Home }
+        Screen.Signal -> SignalScreen { screen = Screen.Home }
+    }
+}
+
+// ------------------------------------------------------------------------------------------ shared pieces
+
+/** Kept internal: the signal finder card uses it too. */
+@Composable
+internal fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             content()
         }
@@ -102,39 +153,65 @@ internal fun Section(title: String, content: @Composable androidx.compose.founda
 }
 
 @Composable
-private fun SwitchRow(label: String, hint: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+private fun IconBadge(icon: ImageVector) {
+    Box(
+        Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+}
+
+@Composable
+private fun SurfaceCard(content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) { Column(content = content) }
+}
+
+@Composable
+private fun ToggleRow(icon: ImageVector, title: String, sub: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .alpha(if (enabled) 1f else 0.6f),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        IconBadge(icon)
         Column(Modifier.weight(1f)) {
-            Text(label)
-            Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 
 @Composable
-private fun MainScreen() {
+private fun TopBar(title: String, onBack: (() -> Unit)?, action: (@Composable () -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null) {
+            IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+        } else {
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+        action?.invoke()
+    }
+}
+
+// ------------------------------------------------------------------------------------------ home
+
+@Composable
+private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: () -> Unit, onOpenSignal: () -> Unit) {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val store = remember { ConfigStore(ctx) }
-    var cfg by remember { mutableStateOf(store.load()) }
-    fun update(c: Config) { cfg = c; store.save(c) }
-
     val running by TetherState.running.collectAsState()
     val hotspot by TetherState.hotspot.collectAsState()
     val rootState by TetherState.root.collectAsState()
-    val log by TetherState.logLines.collectAsState()
-    var addrs by remember { mutableStateOf(emptyList<LocalAddress>()) }
-    var stats by remember { mutableStateOf(Stats()) }
+    val clients by TetherState.clients.collectAsState()
     var error by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            addrs = withContext(Dispatchers.IO) { NetInfo.localAddresses() }
-            stats = TetherState.stats()
-            delay(1000)
-        }
-    }
 
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         startTether(ctx) // the hotspot reports its own error if its permission was refused
@@ -143,136 +220,249 @@ private fun MainScreen() {
     fun onToggle() {
         if (running) { stopTether(ctx); return }
         error = when {
-            cfg.port !in 1024..65535 -> "Port must be between 1024 and 65535."
-            !cfg.hotspot && cfg.auth && (cfg.user.isBlank() || cfg.pass.isBlank()) -> "Username and password can't be empty while authentication is on."
-            cfg.hotspot && !ConfigStore.validHotspotName(cfg.hotspotName) -> "Network name: 1–22 letters, digits, - or _."
-            cfg.hotspot && !ConfigStore.validHotspotPass(cfg.hotspotPass) -> "Wi-Fi password must be 8–63 characters."
+            cfg.proxy && cfg.port !in 1024..65535 -> "Proxy port must be between 1024 and 65535 (see Settings)."
+            !ConfigStore.validHotspotName(cfg.hotspotName) -> "Network name: 1–22 letters, digits, - or _ (see Settings)."
+            !ConfigStore.validHotspotPass(cfg.hotspotPass) -> "Wi-Fi password must be 8–63 characters (see Settings)."
             else -> null
         }
         if (error != null) return
         val wanted = buildList {
             if (Build.VERSION.SDK_INT >= 33) {
                 add(Manifest.permission.POST_NOTIFICATIONS)
-                if (cfg.hotspot) add(Manifest.permission.NEARBY_WIFI_DEVICES)
-            } else if (cfg.hotspot) add(Manifest.permission.ACCESS_FINE_LOCATION)
+                add(Manifest.permission.NEARBY_WIFI_DEVICES)
+            } else add(Manifest.permission.ACCESS_FINE_LOCATION)
         }.filter { ContextCompat.checkSelfPermission(ctx, it) != PackageManager.PERMISSION_GRANTED }
         if (wanted.isEmpty()) startTether(ctx) else permissions.launch(wanted.toTypedArray())
     }
 
+    val h = hotspot
+    val on = running && h is HotspotStatus.On
+    val title = when {
+        !running -> "Ready"
+        h is HotspotStatus.Starting -> "Starting…"
+        h is HotspotStatus.Failed -> "Hotspot problem"
+        else -> "Sharing"
+    }
+
     Column(
-        Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("SocksTether", style = MaterialTheme.typography.headlineMedium)
+        TopBar("SocksTether", null) {
+            IconButton(onOpenSettings) { Icon(Icons.Rounded.Settings, "Settings") }
+        }
 
-        Button(
-            onClick = ::onToggle,
-            modifier = Modifier.fillMaxWidth(),
-            colors = if (running) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error) else ButtonDefaults.buttonColors(),
-        ) { Text(if (running) "Stop" else "Start", fontSize = 18.sp) }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-
-        if (running) {
-            when (val h = hotspot) {
-                is HotspotStatus.On -> Section("Hotspot") {
-                    Text("Join this network on the other device, or scan the code.")
-                    Image(Qr.wifi(h.ssid, h.password).asImageBitmap(), "Wi-Fi QR code", Modifier.size(200.dp).align(Alignment.CenterHorizontally))
-                    Text("Network: ${h.ssid}", fontFamily = FontFamily.Monospace)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Password: ${h.password}", fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
-                        TextButton({ clipboard.setText(AnnotatedString(h.password)) }) { Text("Copy") }
-                    }
-                }
-                HotspotStatus.Starting -> Section("Hotspot") { Text("Starting…") }
-                is HotspotStatus.Failed -> Section("Hotspot") { Text(h.reason, color = MaterialTheme.colorScheme.error) }
-                HotspotStatus.Off -> {}
-            }
-
-            if (cfg.root && cfg.hotspot) Section("Root tethering") {
-                when (val r = rootState) {
-                    is RootStatus.On -> {
-                        Text("On. Just join the Wi-Fi network above from your PC or any device: normal internet, no app needed.")
-                        Text("${r.subnet} → ${r.upstream}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                    }
-                    RootStatus.Starting, RootStatus.Off -> Text("Setting up…")
-                    is RootStatus.Waiting -> Text(r.reason)
-                    is RootStatus.Failed -> Text(r.reason, color = MaterialTheme.colorScheme.error)
+        // hero
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(28.dp),
+        ) {
+            Box(
+                Modifier.size(176.dp).clip(CircleShape)
+                    .background(if (running) MaterialTheme.colorScheme.primaryContainer else Color.Transparent),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier.size(144.dp).clip(CircleShape)
+                        .background(if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer)
+                        .clickable(onClickLabel = if (running) "Stop sharing" else "Start sharing", role = Role.Button, onClick = ::onToggle),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.PowerSettingsNew, if (running) "Stop sharing" else "Start sharing", Modifier.size(56.dp),
+                        tint = if (running) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
                 }
             }
-
-            Section("Proxy") {
-                val shown = addrs.filter { it.clientFacing }.ifEmpty { addrs }
-                if (shown.isEmpty()) Text("No local address yet. Waiting for the hotspot…")
-                shown.forEach { a ->
-                    val url = buildString {
-                        append("socks5://")
-                        cfg.proxyCredentials()?.let { (u, p) -> append(Uri.encode(u)).append(':').append(Uri.encode(p)).append('@') }
-                        append(a.ip).append(':').append(cfg.port)
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, style = MaterialTheme.typography.headlineMedium)
+                when {
+                    h is HotspotStatus.Failed && running ->
+                        Text(h.reason, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+                    on -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Group, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            if (clients == 1) "1 device connected" else "$clients devices connected",
+                            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("${a.ip}:${cfg.port}", fontFamily = FontFamily.Monospace)
-                            Text(a.iface, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        TextButton({ clipboard.setText(AnnotatedString(url)) }) { Text("Copy URL") }
-                    }
+                    !running -> Text("Tap to start sharing", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(
-                    "${stats.connections} active · ↑ ${fmtBytes(stats.up)} · ↓ ${fmtBytes(stats.down)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                if (running && cfg.root) when (val r = rootState) {
+                    is RootStatus.Failed -> Text(r.reason, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+                    is RootStatus.Waiting -> Text(r.reason, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                    RootStatus.Starting -> Text("Setting up root mode…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    is RootStatus.On -> Text("Root mode on. Just join the Wi-Fi.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                    RootStatus.Off -> {}
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
             }
         }
 
-        SignalFinderSection()
+        // Wi-Fi network
+        val ssid = if (h is HotspotStatus.On) h.ssid else "DIRECT-ST-${cfg.hotspotName}"
+        val pass = if (h is HotspotStatus.On) h.password else cfg.hotspotPass
+        SurfaceCard {
+            Row(
+                Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                if (on) {
+                    val qr = remember(ssid, pass) { Qr.wifi(ssid, pass).asImageBitmap() }
+                    Image(qr, "Wi-Fi QR code", Modifier.size(96.dp).clip(RoundedCornerShape(12.dp)))
+                } else {
+                    FilledTonalIconButton(onOpenSettings) { Icon(Icons.Rounded.Edit, "Edit network") }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Rounded.Wifi, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Wi-Fi network", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(ssid, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Key, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            pass, fontFamily = FontFamily.Monospace, fontSize = 14.sp, maxLines = 1,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
+                        )
+                        IconButton({ clipboard.setText(AnnotatedString(pass)) }, Modifier.size(40.dp)) {
+                            Icon(Icons.Rounded.ContentCopy, "Copy password", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+        }
 
-        Section("Settings") {
+        // options
+        SurfaceCard {
+            Spacer(Modifier.height(4.dp))
+            ToggleRow(Icons.Rounded.Bolt, "Root mode", "Normal internet, no proxy", cfg.root, !running) { update(cfg.copy(root = it)) }
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+            ToggleRow(Icons.Rounded.SwapVert, "Mobile data only", "Never use Wi-Fi as the source", cfg.cellular, !running) { update(cfg.copy(cellular = it)) }
+            Spacer(Modifier.height(4.dp))
+        }
+
+        FilledTonalButton(onOpenSignal, Modifier.fillMaxWidth().height(48.dp)) {
+            Icon(Icons.Rounded.MyLocation, null, Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Find the best signal spot")
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------ settings
+
+@Composable
+private fun SettingsHeader(icon: ImageVector, title: String, sub: String) {
+    Row(
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        IconBadge(icon)
+        Column {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> Unit) {
+    val running by TetherState.running.collectAsState()
+    val log by TetherState.logLines.collectAsState()
+    var showPass by remember { mutableStateOf(false) }
+    val fieldPad = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        TopBar("Settings", onBack)
+
+        SurfaceCard {
+            SettingsHeader(Icons.Rounded.Wifi, "Wi-Fi network", "What other devices see and join")
+            Spacer(Modifier.height(8.dp))
             OutlinedTextField(
-                value = if (cfg.port == 0) "" else cfg.port.toString(),
-                onValueChange = { update(cfg.copy(port = it.filter(Char::isDigit).take(5).toIntOrNull() ?: 0)) },
-                label = { Text("Port") }, singleLine = true, enabled = !running,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
+                value = cfg.hotspotName, onValueChange = { update(cfg.copy(hotspotName = it.trim().take(22))) },
+                label = { Text("Network name") }, prefix = { Text("DIRECT-ST-") },
+                singleLine = true, enabled = !running, isError = !ConfigStore.validHotspotName(cfg.hotspotName),
+                modifier = fieldPad,
             )
-            if (!cfg.hotspot) SwitchRow("Require login", "Username and password (SOCKS5 auth)", cfg.auth, !running) { update(cfg.copy(auth = it)) }
-            if (!cfg.hotspot && cfg.auth) {
+            OutlinedTextField(
+                value = cfg.hotspotPass, onValueChange = { update(cfg.copy(hotspotPass = it.trim().take(63))) },
+                label = { Text("Password") }, singleLine = true, enabled = !running,
+                isError = !ConfigStore.validHotspotPass(cfg.hotspotPass),
+                supportingText = { Text("At least 8 characters") },
+                visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    Row {
+                        IconButton({ update(cfg.copy(hotspotPass = ConfigStore.randomPassword())) }, enabled = !running) {
+                            Icon(Icons.Rounded.Refresh, "New random password")
+                        }
+                        IconButton({ showPass = !showPass }) {
+                            Icon(if (showPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (showPass) "Hide password" else "Show password")
+                        }
+                    }
+                },
+                modifier = fieldPad,
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+
+        SurfaceCard {
+            SettingsHeader(Icons.Rounded.Bolt, "Sharing", "How the internet gets to your devices")
+            Spacer(Modifier.height(4.dp))
+            ToggleRow(Icons.Rounded.Bolt, "Root mode", "Normal internet, no proxy. Needs root.", cfg.root, !running) { update(cfg.copy(root = it)) }
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+            ToggleRow(Icons.Rounded.SwapVert, "Mobile data only", "Never use Wi-Fi as the source", cfg.cellular, !running) { update(cfg.copy(cellular = it)) }
+            Spacer(Modifier.height(4.dp))
+        }
+
+        SurfaceCard {
+            SettingsHeader(Icons.Rounded.Dns, "Proxy", "For the Windows app or per-app setups")
+            Spacer(Modifier.height(4.dp))
+            ToggleRow(Icons.Rounded.Dns, "SOCKS5 proxy", "Also share through a proxy", cfg.proxy, !running) { update(cfg.copy(proxy = it)) }
+            if (cfg.proxy) {
                 OutlinedTextField(
-                    value = cfg.user, onValueChange = { update(cfg.copy(user = it.trim())) },
-                    label = { Text("Username") }, singleLine = true, enabled = !running, modifier = Modifier.fillMaxWidth(),
+                    value = if (cfg.port == 0) "" else cfg.port.toString(),
+                    onValueChange = { update(cfg.copy(port = it.filter(Char::isDigit).take(5).toIntOrNull() ?: 0)) },
+                    label = { Text("Port") }, singleLine = true, enabled = !running,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = fieldPad,
                 )
-                OutlinedTextField(
-                    value = cfg.pass, onValueChange = { update(cfg.copy(pass = it.trim())) },
-                    label = { Text("Password") }, singleLine = true, enabled = !running, modifier = Modifier.fillMaxWidth(),
-                )
-                TextButton({ update(cfg.copy(pass = ConfigStore.randomPassword())) }, enabled = !running) { Text("Generate new password") }
-            }
-            SwitchRow("Own Wi-Fi Direct network", "Create a private Wi-Fi network just for this proxy", cfg.hotspot, !running) { update(cfg.copy(hotspot = it)) }
-            if (cfg.hotspot) {
                 Text(
-                    "Proxy login is automatic: user \"${Config.HOTSPOT_USER}\" + the Wi-Fi password below.",
+                    "Login is automatic: user \"${Config.HOTSPOT_USER}\" + the Wi-Fi password.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                OutlinedTextField(
-                    value = cfg.hotspotName, onValueChange = { update(cfg.copy(hotspotName = it.trim().take(22))) },
-                    label = { Text("Network name") }, prefix = { Text("DIRECT-ST-") },
-                    singleLine = true, enabled = !running, modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = cfg.hotspotPass, onValueChange = { update(cfg.copy(hotspotPass = it.trim().take(63))) },
-                    label = { Text("Wi-Fi password (8+ characters)") }, singleLine = true, enabled = !running,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
-            if (cfg.hotspot) SwitchRow(
-                "Root mode (normal internet)",
-                "Needs root. Shares mobile data with real NAT, so a PC just joins the Wi-Fi: no proxy, no Windows app. The SOCKS proxy keeps running too.",
-                cfg.root, !running,
-            ) { update(cfg.copy(root = it)) }
-            SwitchRow("Force mobile data", "Send proxied traffic out over cellular", cfg.cellular, !running) { update(cfg.copy(cellular = it)) }
+            Spacer(Modifier.height(12.dp))
         }
 
         if (log.isNotEmpty()) Section("Log") {
-            Text(log.takeLast(12).joinToString("\n"), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+            Text(log.takeLast(14).joinToString("\n"), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
         }
+
+        Text(
+            "Changes apply the next time you start sharing",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+// ------------------------------------------------------------------------------------------ signal finder
+
+@Composable
+private fun SignalScreen(onBack: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        TopBar("Signal finder", onBack)
+        SignalFinderSection()
     }
 }

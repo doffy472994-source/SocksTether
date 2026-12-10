@@ -28,6 +28,7 @@ object TetherState {
     val running = MutableStateFlow(false)
     val hotspot = MutableStateFlow<HotspotStatus>(HotspotStatus.Off)
     val root = MutableStateFlow<RootStatus>(RootStatus.Off)
+    val clients = MutableStateFlow(0)
     val logLines = MutableStateFlow<List<String>>(emptyList())
     @Volatile var server: Socks5Server? = null
 
