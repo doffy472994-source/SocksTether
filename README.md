@@ -24,7 +24,7 @@ NAT through `su`: IPv4 forwarding, a policy-routing rule that sends the hotspot'
 - Rules live in their own iptables chains (`ST_FWD`, `ST_NAT_POST`, `ST_NAT_PRE`) and `ip rule` priorities 4999/5000,
   and are removed when you tap Stop. If mobile data reconnects on another interface the rules are redone.
 - IPv4 only for now. The SOCKS5 proxy keeps running alongside, so the old way still works.
-- Carriers can restrict or throttle tethering; root mode doesn't hide it.
+- Forwarded packets are stamped with the phone's own TTL (64) so they look like the phone's own traffic (needs the `xt_TTL` kernel module; the log says if it's missing). That only covers TTL: carriers have other ways to spot tethering.
 
 ## Limits (Android, not the app)
 - Wi-Fi Direct names must start with `DIRECT-xy-`, so the network name always begins `DIRECT-ST-`.

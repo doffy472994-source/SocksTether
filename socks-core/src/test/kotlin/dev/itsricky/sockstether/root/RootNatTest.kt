@@ -39,6 +39,8 @@ class RootNatTest {
         assertTrue("-i p2p-wlan0-0 -p udp --dport 53 -j DNAT --to-destination 10.0.0.2:53" in s)
         assertTrue("-i p2p-wlan0-0 -p tcp --dport 53 -j DNAT --to-destination 10.0.0.2:53" in s)
         assertTrue("-I FORWARD 1 -j ST_FWD" in s)
+        assertTrue("-s 192.168.49.0/24 -j TTL --ttl-set 64" in s)
+        assertTrue("-t mangle -I POSTROUTING 1 -o v4-rmnet_data2 -j ST_TTL" in s)
     }
 
     @Test

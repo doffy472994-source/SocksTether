@@ -18,6 +18,9 @@ object RootNat {
     const val FWD_CHAIN = "ST_FWD"
     const val NAT_POST_CHAIN = "ST_NAT_POST"
     const val NAT_PRE_CHAIN = "ST_NAT_PRE"
+    const val TTL_CHAIN = "ST_TTL"
+    /** TTL Android itself uses for packets it sends. */
+    const val PHONE_TTL = 64
     const val RULE_PREF_FROM = 5000
     const val RULE_PREF_TO = 4999
     /** Our own routing table, holding only the client subnet's connected route. */
@@ -79,6 +82,8 @@ object RootNat {
         ${'$'}IPT -F $FWD_CHAIN 2>/dev/null; ${'$'}IPT -X $FWD_CHAIN 2>/dev/null
         ${'$'}IPT -t nat -F $NAT_POST_CHAIN 2>/dev/null; ${'$'}IPT -t nat -X $NAT_POST_CHAIN 2>/dev/null
         ${'$'}IPT -t nat -F $NAT_PRE_CHAIN 2>/dev/null; ${'$'}IPT -t nat -X $NAT_PRE_CHAIN 2>/dev/null
+        while ${'$'}IPT -t mangle -D POSTROUTING -j $TTL_CHAIN 2>/dev/null; do :; done
+        ${'$'}IPT -t mangle -F $TTL_CHAIN 2>/dev/null; ${'$'}IPT -t mangle -X $TTL_CHAIN 2>/dev/null
         while ip rule del pref $RULE_PREF_FROM 2>/dev/null; do :; done
         while ip rule del pref $RULE_PREF_TO 2>/dev/null; do :; done
         ip route flush table $OWN_TABLE 2>/dev/null
@@ -125,6 +130,10 @@ object RootNat {
             appendLine("step \$IPT -t nat -A $NAT_PRE_CHAIN -i ${p.clientIface} -p udp --dport 53 -j DNAT --to-destination ${p.dnsServer}:53")
             appendLine("step \$IPT -t nat -A $NAT_PRE_CHAIN -i ${p.clientIface} -p tcp --dport 53 -j DNAT --to-destination ${p.dnsServer}:53")
             appendLine("step \$IPT -t nat -I PREROUTING 1 -j $NAT_PRE_CHAIN")
+            // Forwarded packets arrive one hop "older" than the phone's own. Stamp them with the TTL the
+            // phone itself uses so they look like the phone's own traffic. Needs the xt_TTL kernel
+            // module, so a failure here is reported (TTL_FIX=no) but doesn't stop the tether.
+            appendLine("if \$IPT -t mangle -N $TTL_CHAIN && \$IPT -t mangle -A $TTL_CHAIN -s ${p.subnet} -j TTL --ttl-set $PHONE_TTL && \$IPT -t mangle -I POSTROUTING 1 -o ${p.outIface} -j $TTL_CHAIN; then echo TTL_FIX=yes; else \$IPT -t mangle -F $TTL_CHAIN 2>/dev/null; \$IPT -t mangle -X $TTL_CHAIN 2>/dev/null; echo TTL_FIX=no; fi")
             appendLine("echo OK")
             appendLine("exit 0")
         }

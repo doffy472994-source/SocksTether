@@ -139,6 +139,7 @@ class RootTether(
         if (r.ok && r.output.lineSequence().any { it == "OK" }) {
             applied = plan
             TetherState.log("Root NAT on: $p2p → $out (DNS ${plan.dnsServer})")
+            if ("TTL_FIX=no" in r.output) TetherState.log("TTL stamping unavailable on this kernel; packets keep their forwarded TTL")
             onState(RootStatus.On(out, plan.subnet))
         } else {
             applied = null
