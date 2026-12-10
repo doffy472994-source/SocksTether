@@ -181,10 +181,14 @@ fun errorNotice(title: String, message: String, icon: ImageVector = Icons.Rounde
 
 // ------------------------------------------------------------------------------------------ motion
 
+/** True while a screen is shown as a back-gesture destination: it is already on screen, so it must not fade in again. */
+internal val LocalInstantReveal = androidx.compose.runtime.compositionLocalOf { false }
+
 /** Fades and slides its content up a moment after it first appears. It takes its space from the start, so the layout never shifts. */
 @Composable
 internal fun Reveal(index: Int, content: @Composable () -> Unit) {
-    val t = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { delay(60L + index * 70L); t.animateTo(1f, tween(450)) }
+    val instant = LocalInstantReveal.current
+    val t = remember { Animatable(if (instant) 1f else 0f) }
+    LaunchedEffect(Unit) { if (!instant) { delay(60L + index * 70L); t.animateTo(1f, tween(450)) } }
     Box(Modifier.graphicsLayer { alpha = t.value; translationY = (1f - t.value) * 24.dp.toPx() }) { content() }
 }
