@@ -45,6 +45,7 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.shape.RoundedCornerShape as BackCorner
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.delay
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -177,30 +178,27 @@ private fun AppRoot() {
     var screen by remember { mutableStateOf(Screen.Home) }
     var selectedMac by remember { mutableStateOf("") }
     // Predictive back: while the user drags the back gesture the screen shrinks, slides away from the swiped edge and rounds off.
-    // Letting go commits (Home appears as the screen grows back); cancelling springs it back.
+    // Only the screen being dragged is transformed. Letting go commits: it carries on out while the destination slides in at
+    // its normal size and position; cancelling springs it back.
     val back = remember { Animatable(0f) }
+    var backFrom by remember { mutableStateOf<Screen?>(null) }
     var backEdge by remember { mutableStateOf(BackEventCompat.EDGE_LEFT) }
     PredictiveBackHandler(enabled = screen != Screen.Home) { events ->
         try {
-            events.collect { back.snapTo(it.progress); backEdge = it.swipeEdge }
-            screen = parentOf(screen)
-            back.animateTo(0f, tween(280))
+            val from = screen
+            events.collect { backFrom = from; back.snapTo(it.progress); backEdge = it.swipeEdge }
+            screen = parentOf(from)
+            delay(420) // let the leaving screen finish its exit before its transform is dropped
+            back.snapTo(0f); backFrom = null
         } catch (e: CancellationException) {
             back.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
+            backFrom = null
             throw e
         }
     }
     AnimatedContent(
         screen,
-        Modifier.fillMaxSize().graphicsLayer {
-            val p = back.value
-            val s = 1f - 0.1f * p
-            scaleX = s; scaleY = s
-            translationX = (if (backEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f) * 28.dp.toPx() * p
-            shape = BackCorner((32 * p).dp)
-            clip = p > 0f
-            alpha = 1f - 0.15f * p
-        },
+        Modifier.fillMaxSize(),
         label = "screen",
         transitionSpec = {
             val spec = tween<androidx.compose.ui.unit.IntOffset>(380)
@@ -212,6 +210,15 @@ private fun AppRoot() {
             }
         },
     ) { current ->
+    Box(Modifier.fillMaxSize().graphicsLayer {
+        val p = if (current == backFrom) back.value else 0f
+        val s = 1f - 0.1f * p
+        scaleX = s; scaleY = s
+        translationX = (if (backEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f) * 28.dp.toPx() * p
+        shape = BackCorner((32 * p).dp)
+        clip = p > 0f
+        alpha = 1f - 0.15f * p
+    }) {
     when (current) {
         Screen.Signal -> SignalFinderScreen { screen = Screen.Home } // full-bleed: handles its own insets
         else -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -224,6 +231,7 @@ private fun AppRoot() {
                 Screen.Signal -> {}
             }
         }
+    }
     }
     }
 }
