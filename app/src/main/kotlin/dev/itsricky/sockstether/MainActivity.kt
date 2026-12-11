@@ -75,6 +75,15 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
@@ -547,58 +556,50 @@ private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: ()
 
 // ------------------------------------------------------------------------------------------ settings
 
-private val TileBig = 28.dp
-private val TileSmall = 8.dp
-private val TileFirst = RoundedCornerShape(TileBig, TileBig, TileSmall, TileSmall)
-private val TileMid = RoundedCornerShape(TileSmall)
-private val TileLast = RoundedCornerShape(TileSmall, TileSmall, TileBig, TileBig)
+private enum class SettingsSheet { Network, Proxy, Log }
 
 @Composable
 private fun SettingsLabel(text: String) {
     Text(
         text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
     )
 }
 
-/** Rounded-square icon: filled with the accent colour when its option is on. */
+/** The classic list row: round icon badge, title, description and a switch. */
 @Composable
-private fun TileIcon(icon: ImageVector, on: Boolean) {
-    val scheme = MaterialTheme.colorScheme
-    val bg by animateColorAsState(if (on) scheme.primary else scheme.surfaceVariant, tween(300), label = "tileIconBg")
-    val fg by animateColorAsState(if (on) scheme.onPrimary else scheme.onSurfaceVariant, tween(300), label = "tileIconFg")
-    Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(bg), contentAlignment = Alignment.Center) {
-        Icon(icon, null, Modifier.size(22.dp), tint = fg)
+private fun ToggleRow(icon: ImageVector, title: String, sub: String, checked: Boolean, enabled: Boolean, dim: Boolean = false, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .alpha(if (!enabled) 0.6f else if (dim) 0.7f else 1f),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        IconBadge(icon, checked)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 
-/** One option in a grouped list. [dim] greys it out without disabling it; [chip] says what it depends on. */
+/** A row that opens a sheet: icon, title, one-line status, and an optional trailing control. */
 @Composable
-private fun SettingTile(
-    icon: ImageVector, title: String, sub: String, checked: Boolean, enabled: Boolean, shape: Shape,
-    dim: Boolean = false, chip: String? = null, onChange: (Boolean) -> Unit,
-) {
+private fun SheetRow(icon: ImageVector, title: String, sub: String, shape: Shape, onClick: () -> Unit, trailing: @Composable () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(scheme.surfaceContainer)
-            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
-            .padding(horizontal = 16.dp, vertical = 14.dp)
-            .alpha(if (!enabled || dim) 0.55f else 1f),
+        Modifier.fillMaxWidth().height(68.dp).clip(shape).background(scheme.surfaceContainer).padding(start = 16.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        TileIcon(icon, checked)
-        Column(Modifier.weight(1f)) {
+        IconBadge(icon)
+        Column(Modifier.weight(1f).fillMaxHeight().clickable(onClickLabel = "Open $title", onClick = onClick), verticalArrangement = Arrangement.Center) {
             Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-            if (chip != null) {
-                Text(
-                    chip, style = MaterialTheme.typography.labelSmall, color = scheme.onTertiaryContainer,
-                    modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).background(scheme.tertiaryContainer)
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                )
-            }
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+        trailing()
     }
 }
 
@@ -634,6 +635,7 @@ private fun InfoChip(icon: ImageVector, text: String) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> Unit) {
     val running by TetherState.running.collectAsState()
@@ -641,11 +643,11 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
     val scheme = MaterialTheme.colorScheme
     val clipboard = LocalClipboardManager.current
     var showPass by remember { mutableStateOf(false) }
-    var logOpen by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf<SettingsSheet?>(null) }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         TopBar("Settings", onBack)
 
@@ -665,145 +667,152 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
             }
         }
 
-        SettingsLabel("Wi-Fi network")
+        // network: name on top, password bar below, edit opens the sheet
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(TileBig)).background(scheme.surfaceContainer).padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(scheme.primaryContainer).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(scheme.primaryContainer).padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Box(Modifier.size(48.dp).clip(CircleShape).background(scheme.primary), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Wifi, null, Modifier.size(26.dp), tint = scheme.onPrimary)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(44.dp).clip(CircleShape).background(scheme.primary), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Wifi, null, Modifier.size(24.dp), tint = scheme.onPrimary)
                 }
-                Column {
-                    Text("Other devices will see", style = MaterialTheme.typography.labelMedium, color = scheme.onPrimaryContainer)
+                Column(Modifier.weight(1f)) {
+                    Text("Wi-Fi network", style = MaterialTheme.typography.labelMedium, color = scheme.onPrimaryContainer)
                     Text(
-                        "DIRECT-ST-${cfg.hotspotName}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        "DIRECT-ST-${cfg.hotspotName}", style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold),
                         color = scheme.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-            }
-            Column(Modifier.alpha(if (running) 0.55f else 1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SettingsField(
-                    cfg.hotspotName, { update(cfg.copy(hotspotName = it.trim().take(22))) }, "Network name", !running,
-                    isError = !ConfigStore.validHotspotName(cfg.hotspotName), prefix = "DIRECT-ST-",
-                )
-                SettingsField(
-                    cfg.hotspotPass, { update(cfg.copy(hotspotPass = it.trim().take(63))) }, "Password", !running,
-                    isError = !ConfigStore.validHotspotPass(cfg.hotspotPass),
-                    visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        Row {
-                            IconButton({ update(cfg.copy(hotspotPass = ConfigStore.randomPassword())) }, enabled = !running) {
-                                Icon(Icons.Rounded.Refresh, "New random password")
-                            }
-                            IconButton({ showPass = !showPass }) {
-                                Icon(if (showPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (showPass) "Hide password" else "Show password")
-                            }
-                        }
-                    },
-                )
+                FilledIconButton({ sheet = SettingsSheet.Network }, enabled = !running) { Icon(Icons.Rounded.Edit, "Edit network") }
             }
             Row(
-                Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(16.dp)).background(scheme.surface.copy(alpha = 0.55f)).padding(start = 14.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Rounded.Info, null, Modifier.size(14.dp), tint = scheme.onSurfaceVariant)
-                Text("Password needs at least 8 characters", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                Text("Password", style = MaterialTheme.typography.labelMedium, color = scheme.onPrimaryContainer)
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    if (showPass) cfg.hotspotPass else "•".repeat(cfg.hotspotPass.length.coerceIn(1, 12)),
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = scheme.onPrimaryContainer,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                IconButton({ showPass = !showPass }) {
+                    Icon(if (showPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (showPass) "Hide password" else "Show password", Modifier.size(20.dp))
+                }
+                IconButton({ clipboard.setText(AnnotatedString(cfg.hotspotPass)) }) { Icon(Icons.Rounded.ContentCopy, "Copy password", Modifier.size(20.dp)) }
             }
         }
 
         SettingsLabel("Sharing")
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            SettingTile(Icons.Rounded.Bolt, "Root mode", "Normal internet for any device, no proxy. Needs root.", cfg.root, !running, TileFirst) { update(cfg.copy(root = it)) }
-            SettingTile(Icons.Rounded.SwapVert, "Mobile data only", "Never use Wi-Fi as the source", cfg.cellular, !running, TileMid) { update(cfg.copy(cellular = it)) }
-            SettingTile(
-                Icons.Rounded.Speed, "Performance mode", "Ping first while someone games, full speed for downloads", cfg.optimize, !running, TileMid,
-                dim = !cfg.root, chip = if (cfg.root) null else "Needs Root mode",
-            ) { update(cfg.copy(optimize = it)) }
-            SettingTile(
-                Icons.Rounded.Shield, "Block ads and trackers", "Known ad domains get no answer, for every device", cfg.adblock, !running, TileLast,
-                dim = !cfg.root, chip = if (cfg.root) null else "Needs Root mode",
-            ) { update(cfg.copy(adblock = it)) }
+        SurfaceCard {
+            Spacer(Modifier.height(4.dp))
+            ToggleRow(Icons.Rounded.Bolt, "Root mode", "Normal internet, no proxy. Needs root.", cfg.root, !running) { update(cfg.copy(root = it)) }
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = scheme.surfaceVariant)
+            ToggleRow(Icons.Rounded.SwapVert, "Mobile data only", "Never use Wi-Fi as the source", cfg.cellular, !running) { update(cfg.copy(cellular = it)) }
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = scheme.surfaceVariant)
+            ToggleRow(Icons.Rounded.Speed, "Performance mode", "Ping first while someone games, full speed for downloads. Needs Root mode.", cfg.optimize, !running, dim = !cfg.root) { update(cfg.copy(optimize = it)) }
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = scheme.surfaceVariant)
+            ToggleRow(Icons.Rounded.Shield, "Block ads and trackers", "Known ad domains get no answer, for every device. Needs Root mode.", cfg.adblock, !running, dim = !cfg.root) { update(cfg.copy(adblock = it)) }
+            Spacer(Modifier.height(4.dp))
         }
 
-        SettingsLabel("Proxy")
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            SettingTile(
-                Icons.Rounded.Dns, "SOCKS5 proxy", "For the Windows app or per-app setups", cfg.proxy, !running,
-                if (cfg.proxy) TileFirst else RoundedCornerShape(TileBig),
-            ) { update(cfg.copy(proxy = it)) }
-            if (cfg.proxy) {
-                Column(
-                    Modifier.fillMaxWidth().clip(TileLast).background(scheme.surfaceContainer)
-                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp).alpha(if (running) 0.55f else 1f),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    SettingsField(
-                        if (cfg.port == 0) "" else cfg.port.toString(),
-                        { update(cfg.copy(port = it.filter(Char::isDigit).take(5).toIntOrNull() ?: 0)) }, "Port", !running,
-                        isError = cfg.port !in 1024..65535, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    )
-                    Text("Login is automatic", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        InfoChip(Icons.Rounded.Person, Config.HOTSPOT_USER)
-                        InfoChip(Icons.Rounded.Key, "Wi-Fi password")
-                    }
-                }
-            }
-        }
-
-        SettingsLabel("Troubleshooting")
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(TileBig)).background(scheme.surfaceContainer).animateContentSize()
-                .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
-        ) {
-            Row(
-                Modifier.fillMaxWidth().clickable(onClickLabel = if (logOpen) "Collapse log" else "Expand log") { logOpen = !logOpen },
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+            SheetRow(
+                Icons.Rounded.Dns, "SOCKS5 proxy", if (cfg.proxy) "On · port ${cfg.port}" else "Off",
+                RoundedCornerShape(24.dp, 24.dp, 6.dp, 6.dp), { sheet = SettingsSheet.Proxy },
             ) {
-                TileIcon(Icons.Rounded.Terminal, false)
-                Column(Modifier.weight(1f)) {
-                    Text("Activity log", style = MaterialTheme.typography.titleSmall)
-                    if (!logOpen) {
-                        Text(
-                            if (log.isEmpty()) "Nothing yet. Start sharing to see it here." else log.last(),
-                            style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (logOpen && log.isNotEmpty()) {
-                    IconButton({ clipboard.setText(AnnotatedString(log.joinToString("\n"))) }) { Icon(Icons.Rounded.ContentCopy, "Copy log") }
-                }
-                IconButton({ logOpen = !logOpen }) {
-                    Icon(if (logOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (logOpen) "Collapse log" else "Expand log")
-                }
+                Box(Modifier.width(1.dp).height(32.dp).background(scheme.outlineVariant))
+                Switch(cfg.proxy, { update(cfg.copy(proxy = it)) }, Modifier.padding(horizontal = 8.dp), enabled = !running)
             }
-            if (logOpen) {
-                // fixed height, so the panel is the same size whether or not there is anything to show
-                Box(
-                    Modifier.padding(top = 8.dp, end = 8.dp).fillMaxWidth().height(160.dp).clip(RoundedCornerShape(18.dp))
-                        .background(scheme.inverseSurface).padding(14.dp),
-                    contentAlignment = Alignment.BottomStart,
-                ) {
-                    Text(
-                        if (log.isEmpty()) "Nothing yet. Start sharing to see what happens here." else log.takeLast(14).joinToString("\n"),
-                        fontFamily = FontFamily.Monospace, fontSize = 11.sp, maxLines = 14, overflow = TextOverflow.Ellipsis,
-                        color = scheme.inverseOnSurface,
-                    )
-                }
-            }
+            SheetRow(
+                Icons.Rounded.Terminal, "Activity log", if (log.isEmpty()) "No activity yet" else log.last(),
+                RoundedCornerShape(6.dp, 6.dp, 24.dp, 24.dp), { sheet = SettingsSheet.Log },
+            ) { Icon(Icons.Rounded.ChevronRight, null, Modifier.padding(end = 10.dp), tint = scheme.onSurfaceVariant) }
         }
 
         if (!running) {
-            Row(
-                Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Info, null, Modifier.size(14.dp), tint = scheme.onSurfaceVariant)
                 Spacer(Modifier.width(8.dp))
                 Text("Changes apply the next time you start sharing", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+        }
+    }
+
+    val which = sheet
+    if (which != null) {
+        ModalBottomSheet(onDismissRequest = { sheet = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            Column(
+                Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 20.dp).padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                when (which) {
+                    SettingsSheet.Network -> {
+                        Text("Wi-Fi network", style = MaterialTheme.typography.titleLarge)
+                        SettingsField(
+                            cfg.hotspotName, { update(cfg.copy(hotspotName = it.trim().take(22))) }, "Network name", !running,
+                            isError = !ConfigStore.validHotspotName(cfg.hotspotName), prefix = "DIRECT-ST-",
+                        )
+                        SettingsField(
+                            cfg.hotspotPass, { update(cfg.copy(hotspotPass = it.trim().take(63))) }, "Password", !running,
+                            isError = !ConfigStore.validHotspotPass(cfg.hotspotPass),
+                            visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                Row {
+                                    IconButton({ update(cfg.copy(hotspotPass = ConfigStore.randomPassword())) }, enabled = !running) {
+                                        Icon(Icons.Rounded.Refresh, "New random password")
+                                    }
+                                    IconButton({ showPass = !showPass }) {
+                                        Icon(if (showPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (showPass) "Hide password" else "Show password")
+                                    }
+                                }
+                            },
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Rounded.Info, null, Modifier.size(14.dp), tint = scheme.onSurfaceVariant)
+                            Text("Password needs at least 8 characters", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                        }
+                    }
+                    SettingsSheet.Proxy -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("SOCKS5 proxy", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                            Switch(cfg.proxy, { update(cfg.copy(proxy = it)) }, enabled = !running)
+                        }
+                        Text("For the Windows app or per-app setups", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                        if (cfg.proxy) {
+                            SettingsField(
+                                if (cfg.port == 0) "" else cfg.port.toString(),
+                                { update(cfg.copy(port = it.filter(Char::isDigit).take(5).toIntOrNull() ?: 0)) }, "Port", !running,
+                                isError = cfg.port !in 1024..65535, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Login is automatic:", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                                InfoChip(Icons.Rounded.Person, Config.HOTSPOT_USER)
+                                InfoChip(Icons.Rounded.Key, "Wi-Fi password")
+                            }
+                        }
+                    }
+                    SettingsSheet.Log -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Activity log", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                            if (log.isNotEmpty()) {
+                                IconButton({ clipboard.setText(AnnotatedString(log.joinToString("\n"))) }) { Icon(Icons.Rounded.ContentCopy, "Copy log") }
+                            }
+                        }
+                        // fixed height, so the panel is the same size whether or not there is anything to show
+                        Box(
+                            Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(18.dp)).background(scheme.inverseSurface).padding(14.dp),
+                            contentAlignment = Alignment.BottomStart,
+                        ) {
+                            Text(
+                                if (log.isEmpty()) "Nothing yet. Start sharing to see what happens here." else log.takeLast(14).joinToString("\n"),
+                                fontFamily = FontFamily.Monospace, fontSize = 11.sp, maxLines = 14, overflow = TextOverflow.Ellipsis,
+                                color = scheme.inverseOnSurface,
+                            )
+                        }
+                    }
+                }
+                Button({ sheet = null }, Modifier.fillMaxWidth().height(52.dp)) { Text("Done") }
             }
         }
     }
