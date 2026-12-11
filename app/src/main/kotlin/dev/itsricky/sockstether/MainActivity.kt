@@ -302,13 +302,14 @@ private fun ModeTile(icon: ImageVector, label: String, checked: Boolean, enabled
     val scheme = MaterialTheme.colorScheme
     val bg by animateColorAsState(if (checked) scheme.primaryContainer else scheme.surfaceVariant, tween(300), label = "tileBg")
     val fg by animateColorAsState(if (checked) scheme.onPrimaryContainer else scheme.onSurfaceVariant, tween(300), label = "tileFg")
+    val haptic = rememberHaptics()
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val press by animateFloatAsState(if (pressed) 0.94f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium), label = "tilePress")
     Column(
         modifier.height(96.dp).graphicsLayer { scaleX = press; scaleY = press }.alpha(if (enabled) 1f else 0.6f)
             .clip(RoundedCornerShape(24.dp)).background(bg)
-            .toggleable(value = checked, enabled = enabled, role = Role.Switch, interactionSource = source, indication = LocalIndication.current, onValueChange = onChange),
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, interactionSource = source, indication = LocalIndication.current, onValueChange = { haptic(if (it) Haptic.On else Haptic.Off); onChange(it) }),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         IconBadge(icon, checked)
@@ -342,6 +343,7 @@ private fun SurfaceCard(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 private fun PowerButton(running: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val haptic = rememberHaptics()
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val press by animateFloatAsState(if (pressed) 0.92f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium), label = "press")
@@ -360,7 +362,7 @@ private fun PowerButton(running: Boolean, onClick: () -> Unit) {
         )
         Box(
             Modifier.size(144.dp).graphicsLayer { scaleX = press; scaleY = press }.clip(CircleShape).background(fill)
-                .clickable(source, LocalIndication.current, onClickLabel = if (running) "Stop sharing" else "Start sharing", role = Role.Button, onClick = onClick),
+                .clickable(source, LocalIndication.current, onClickLabel = if (running) "Stop sharing" else "Start sharing", role = Role.Button, onClick = { haptic(if (running) Haptic.Tick else Haptic.Confirm); onClick() }),
             contentAlignment = Alignment.Center,
         ) {
             val spin by animateFloatAsState(if (running) 360f else 0f, tween(600), label = "spin")
@@ -391,6 +393,7 @@ internal fun TopBar(title: String, onBack: (() -> Unit)?, action: (@Composable (
 private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: () -> Unit, onOpenSignal: () -> Unit, onOpenDevices: () -> Unit) {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val haptic = rememberHaptics()
     val running by TetherState.running.collectAsState()
     val hotspot by TetherState.hotspot.collectAsState()
     val rootState by TetherState.root.collectAsState()
@@ -553,7 +556,7 @@ private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: ()
                             pass, fontFamily = FontFamily.Monospace, fontSize = 14.sp, maxLines = 1,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
                         )
-                        IconButton({ clipboard.setText(AnnotatedString(pass)) }, Modifier.size(40.dp)) {
+                        IconButton({ haptic(Haptic.Confirm); clipboard.setText(AnnotatedString(pass)) }, Modifier.size(40.dp)) {
                             Icon(Icons.Rounded.ContentCopy, "Copy password", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                         }
                     }
@@ -595,10 +598,11 @@ private fun SettingsLabel(text: String) {
 /** The classic list row: round icon badge, title, description and a switch. */
 @Composable
 private fun ToggleRow(icon: ImageVector, title: String, sub: String, checked: Boolean, enabled: Boolean, dim: Boolean = false, onChange: (Boolean) -> Unit) {
+    val haptic = rememberHaptics()
     val a by animateFloatAsState(if (!enabled) 0.6f else if (dim) 0.7f else 1f, tween(250), label = "rowAlpha")
     Row(
         Modifier.fillMaxWidth()
-            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = { haptic(if (it) Haptic.On else Haptic.Off); onChange(it) })
             .padding(horizontal = 16.dp, vertical = 12.dp)
             .alpha(a),
         verticalAlignment = Alignment.CenterVertically,
@@ -617,6 +621,7 @@ private fun ToggleRow(icon: ImageVector, title: String, sub: String, checked: Bo
 @Composable
 private fun SheetRow(icon: ImageVector, title: String, sub: String, shape: Shape, onClick: () -> Unit, trailing: @Composable () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val haptic = rememberHaptics()
     val source = remember { MutableInteractionSource() }
     Row(
         Modifier.fillMaxWidth().height(68.dp).pressScale(source, 0.98f).clip(shape).background(scheme.surfaceContainer).padding(start = 16.dp, end = 8.dp),
@@ -624,7 +629,7 @@ private fun SheetRow(icon: ImageVector, title: String, sub: String, shape: Shape
     ) {
         IconBadge(icon)
         Column(
-            Modifier.weight(1f).fillMaxHeight().clickable(source, LocalIndication.current, onClickLabel = "Open $title", onClick = onClick),
+            Modifier.weight(1f).fillMaxHeight().clickable(source, LocalIndication.current, onClickLabel = "Open $title", onClick = { haptic(Haptic.Tick); onClick() }),
             verticalArrangement = Arrangement.Center,
         ) {
             Text(title, style = MaterialTheme.typography.titleSmall)
@@ -676,6 +681,7 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
     val log by TetherState.logLines.collectAsState()
     val scheme = MaterialTheme.colorScheme
     val clipboard = LocalClipboardManager.current
+    val haptic = rememberHaptics()
     var showPass by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<SettingsSheet?>(null) }
 
@@ -721,7 +727,7 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
                         color = scheme.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                FilledIconButton({ sheet = SettingsSheet.Network }, enabled = !running) { Icon(Icons.Rounded.Edit, "Edit network") }
+                FilledIconButton({ haptic(Haptic.Tick); sheet = SettingsSheet.Network }, enabled = !running) { Icon(Icons.Rounded.Edit, "Edit network") }
             }
             Row(
                 Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(16.dp)).background(scheme.surface.copy(alpha = 0.55f)).padding(start = 14.dp, end = 4.dp),
@@ -742,7 +748,7 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
                 IconButton({ showPass = !showPass }) {
                     Icon(if (showPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (showPass) "Hide password" else "Show password", Modifier.size(20.dp))
                 }
-                IconButton({ clipboard.setText(AnnotatedString(cfg.hotspotPass)) }) { Icon(Icons.Rounded.ContentCopy, "Copy password", Modifier.size(20.dp)) }
+                IconButton({ haptic(Haptic.Confirm); clipboard.setText(AnnotatedString(cfg.hotspotPass)) }) { Icon(Icons.Rounded.ContentCopy, "Copy password", Modifier.size(20.dp)) }
             }
         } }
 
@@ -767,7 +773,7 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
                 RoundedCornerShape(24.dp, 24.dp, 6.dp, 6.dp), { sheet = SettingsSheet.Proxy },
             ) {
                 Box(Modifier.width(1.dp).height(32.dp).background(scheme.outlineVariant))
-                Switch(cfg.proxy, { update(cfg.copy(proxy = it)) }, Modifier.padding(horizontal = 8.dp), enabled = !running)
+                Switch(cfg.proxy, { haptic(if (it) Haptic.On else Haptic.Off); update(cfg.copy(proxy = it)) }, Modifier.padding(horizontal = 8.dp), enabled = !running)
             }
             SheetRow(
                 Icons.Rounded.Terminal, "Activity log", if (log.isEmpty()) "No activity yet" else log.last(),
@@ -804,7 +810,7 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
                             visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
                             trailingIcon = {
                                 Row {
-                                    IconButton({ update(cfg.copy(hotspotPass = ConfigStore.randomPassword())) }, enabled = !running) {
+                                    IconButton({ haptic(Haptic.Tick); update(cfg.copy(hotspotPass = ConfigStore.randomPassword())) }, enabled = !running) {
                                         Icon(Icons.Rounded.Refresh, "New random password")
                                     }
                                     IconButton({ showPass = !showPass }) {
@@ -821,7 +827,7 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
                     SettingsSheet.Proxy -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("SOCKS5 proxy", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                            Switch(cfg.proxy, { update(cfg.copy(proxy = it)) }, enabled = !running)
+                            Switch(cfg.proxy, { haptic(if (it) Haptic.On else Haptic.Off); update(cfg.copy(proxy = it)) }, enabled = !running)
                         }
                         Text("For the Windows app or per-app setups", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                         AnimatedVisibility(cfg.proxy, enter = expandVertically() + fadeIn(tween(250)), exit = shrinkVertically() + fadeOut(tween(150))) { Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -841,7 +847,7 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Activity log", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                             if (log.isNotEmpty()) {
-                                IconButton({ clipboard.setText(AnnotatedString(log.joinToString("\n"))) }) { Icon(Icons.Rounded.ContentCopy, "Copy log") }
+                                IconButton({ haptic(Haptic.Confirm); clipboard.setText(AnnotatedString(log.joinToString("\n"))) }) { Icon(Icons.Rounded.ContentCopy, "Copy log") }
                             }
                         }
                         // fixed height, so the panel is the same size whether or not there is anything to show
@@ -857,7 +863,7 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
                         }
                     }
                 }
-                Button({ sheet = null }, Modifier.fillMaxWidth().height(52.dp)) { Text("Done") }
+                Button({ haptic(Haptic.Tick); sheet = null }, Modifier.fillMaxWidth().height(52.dp)) { Text("Done") }
             }
         }
     }

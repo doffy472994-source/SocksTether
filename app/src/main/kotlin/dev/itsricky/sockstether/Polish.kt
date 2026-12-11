@@ -1,6 +1,9 @@
 package dev.itsricky.sockstether
 
+import android.os.Build
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -120,6 +123,8 @@ internal fun NoticeHost() {
     // once the exit animation has played, drop the dialog window so it can't swallow touches
     LaunchedEffect(open) { if (!open) { delay(300); if (Notices.current.value == null) last = null } }
     val n = last ?: return
+    val haptic = rememberHaptics()
+    LaunchedEffect(n) { haptic(Haptic.Reject) }
 
     // The window is full-screen and the card is centred inside it. A wrap-content dialog whose card starts out empty
     // (it animates in) could be laid out against the bottom edge, so we never let the window size depend on the card.
@@ -201,4 +206,29 @@ internal fun Modifier.pressScale(source: MutableInteractionSource, to: Float = 0
     val pressed by source.collectIsPressedAsState()
     val k by animateFloatAsState(if (pressed) to else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium), label = "pressScale")
     return graphicsLayer { scaleX = k; scaleY = k }
+}
+
+// ------------------------------------------------------------------------------------------ haptics
+
+/** The few kinds of feedback the app uses. Each maps to the richest system effect the phone's Android version has. */
+internal enum class Haptic { Tick, On, Off, Confirm, Reject }
+
+/** Returns a function that buzzes the phone. Follows the system's touch-feedback setting, so it stays quiet if the user turned that off. */
+@Composable
+internal fun rememberHaptics(): (Haptic) -> Unit {
+    val view = LocalView.current
+    return remember(view) {
+        { h: Haptic ->
+            val sdk = Build.VERSION.SDK_INT
+            view.performHapticFeedback(
+                when (h) {
+                    Haptic.Tick -> if (sdk >= 27) HapticFeedbackConstants.CLOCK_TICK else HapticFeedbackConstants.VIRTUAL_KEY
+                    Haptic.On -> if (sdk >= 34) HapticFeedbackConstants.TOGGLE_ON else HapticFeedbackConstants.VIRTUAL_KEY
+                    Haptic.Off -> if (sdk >= 34) HapticFeedbackConstants.TOGGLE_OFF else HapticFeedbackConstants.CLOCK_TICK
+                    Haptic.Confirm -> if (sdk >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS
+                    Haptic.Reject -> if (sdk >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
+                },
+            )
+        }
+    }
 }

@@ -266,6 +266,7 @@ private val LIMITS = listOf<Long?>(null, 1_000_000, 2_000_000, 5_000_000, 10_000
 internal fun DeviceScreen(mac: String, onBack: () -> Unit, onRequests: () -> Unit) {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val haptic = rememberHaptics()
     val devices by Devices.list.collectAsState()
     val d = devices.firstOrNull { it.mac == mac }
     var menu by remember { mutableStateOf(false) }
@@ -291,11 +292,11 @@ internal fun DeviceScreen(mac: String, onBack: () -> Unit, onRequests: () -> Uni
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                 DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(20.dp)) {
-                    DropdownMenuItem({ Text("Copy IP address") }, { clipboard.setText(AnnotatedString(d.ip)); menu = false }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) })
-                    DropdownMenuItem({ Text("Copy MAC address") }, { clipboard.setText(AnnotatedString(d.mac)); menu = false }, leadingIcon = { Icon(Icons.Rounded.Language, null) })
+                    DropdownMenuItem({ Text("Copy IP address") }, { haptic(Haptic.Confirm); clipboard.setText(AnnotatedString(d.ip)); menu = false }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) })
+                    DropdownMenuItem({ Text("Copy MAC address") }, { haptic(Haptic.Confirm); clipboard.setText(AnnotatedString(d.mac)); menu = false }, leadingIcon = { Icon(Icons.Rounded.Language, null) })
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                     DropdownMenuItem(
-                        { Text("Notify when it connects") }, { Devices.setNotify(d.mac, !d.notify) },
+                        { Text("Notify when it connects") }, { haptic(if (d.notify) Haptic.Off else Haptic.On); Devices.setNotify(d.mac, !d.notify) },
                         leadingIcon = { Icon(Icons.Rounded.NotificationsActive, null) },
                         trailingIcon = { Switch(d.notify, null, Modifier.padding(start = 8.dp)) },
                     )
