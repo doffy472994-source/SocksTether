@@ -2,6 +2,8 @@ package dev.itsricky.sockstether
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -191,4 +193,12 @@ internal fun Reveal(index: Int, content: @Composable () -> Unit) {
     val t = remember { Animatable(if (instant) 1f else 0f) }
     LaunchedEffect(Unit) { if (!instant) { delay(60L + index * 70L); t.animateTo(1f, tween(450)) } }
     Box(Modifier.graphicsLayer { alpha = t.value; translationY = (1f - t.value) * 24.dp.toPx() }) { content() }
+}
+
+/** Springs the element in a touch while it is pressed, for rows and chips that have no press feedback of their own. */
+@Composable
+internal fun Modifier.pressScale(source: MutableInteractionSource, to: Float = 0.97f): Modifier {
+    val pressed by source.collectIsPressedAsState()
+    val k by animateFloatAsState(if (pressed) to else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium), label = "pressScale")
+    return graphicsLayer { scaleX = k; scaleY = k }
 }

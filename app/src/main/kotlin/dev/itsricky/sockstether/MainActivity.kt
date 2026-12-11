@@ -1,6 +1,11 @@
 package dev.itsricky.sockstether
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
@@ -461,23 +466,44 @@ private fun HomeScreen(cfg: Config, update: (Config) -> Unit, onOpenSettings: ()
                 ) { Text(it, style = MaterialTheme.typography.headlineMedium) }
                 // Two fixed-height, single-line slots, so the screen never grows or shrinks when the text changes.
                 val muted = MaterialTheme.colorScheme.onSurfaceVariant
-                Box(Modifier.height(40.dp), contentAlignment = Alignment.Center) {
-                    when {
-                        h is HotspotStatus.Failed && running ->
-                            Text("Tap the button to stop and try again", style = MaterialTheme.typography.bodyLarge, color = muted, maxLines = 1)
-                        on -> Row(
-                            Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.primaryContainer)
-                                .clickable(onClickLabel = "Open devices", role = Role.Button, onClick = onOpenDevices).padding(start = 16.dp, end = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(Icons.Rounded.Group, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Text(
-                                if (clients == 1) "1 device" else "$clients devices",
-                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1,
-                            )
-                            Icon(Icons.Rounded.ChevronRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                val slot = when {
+                    h is HotspotStatus.Failed && running -> 0
+                    on -> 1
+                    !running -> 2
+                    else -> 3
+                }
+                AnimatedContent(
+                    slot, Modifier.height(40.dp), contentAlignment = Alignment.Center, label = "status",
+                    transitionSpec = {
+                        (fadeIn(tween(240, delayMillis = 80)) + slideInVertically(spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)) { it / 2 }) togetherWith
+                            (fadeOut(tween(120)) + slideOutVertically(tween(180)) { -it / 3 })
+                    },
+                ) { which ->
+                    when (which) {
+                        0 -> Text("Tap the button to stop and try again", style = MaterialTheme.typography.bodyLarge, color = muted, maxLines = 1)
+                        1 -> {
+                            val chipSource = remember { MutableInteractionSource() }
+                            Row(
+                                Modifier.height(40.dp).pressScale(chipSource).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.primaryContainer)
+                                    .clickable(chipSource, LocalIndication.current, onClickLabel = "Open devices", role = Role.Button, onClick = onOpenDevices).padding(start = 16.dp, end = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(Icons.Rounded.Group, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                                // the count rolls like an odometer when a device joins or leaves
+                                AnimatedContent(
+                                    clients, label = "clients",
+                                    transitionSpec = { (slideInVertically(tween(260)) { it } + fadeIn(tween(200))) togetherWith (slideOutVertically(tween(260)) { -it } + fadeOut(tween(150))) },
+                                ) { n ->
+                                    Text(
+                                        if (n == 1) "1 device" else "$n devices",
+                                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1,
+                                    )
+                                }
+                                Icon(Icons.Rounded.ChevronRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                            }
                         }
-                        !running -> Text("Tap to start sharing", style = MaterialTheme.typography.bodyLarge, color = muted, maxLines = 1)
+                        2 -> Text("Tap to start sharing", style = MaterialTheme.typography.bodyLarge, color = muted, maxLines = 1)
+                        else -> {}
                     }
                 }
                 val optLine = (optState as? OptStatus.On)?.message?.takeIf { it.isNotBlank() }
@@ -569,11 +595,12 @@ private fun SettingsLabel(text: String) {
 /** The classic list row: round icon badge, title, description and a switch. */
 @Composable
 private fun ToggleRow(icon: ImageVector, title: String, sub: String, checked: Boolean, enabled: Boolean, dim: Boolean = false, onChange: (Boolean) -> Unit) {
+    val a by animateFloatAsState(if (!enabled) 0.6f else if (dim) 0.7f else 1f, tween(250), label = "rowAlpha")
     Row(
         Modifier.fillMaxWidth()
             .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
             .padding(horizontal = 16.dp, vertical = 12.dp)
-            .alpha(if (!enabled) 0.6f else if (dim) 0.7f else 1f),
+            .alpha(a),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -590,14 +617,21 @@ private fun ToggleRow(icon: ImageVector, title: String, sub: String, checked: Bo
 @Composable
 private fun SheetRow(icon: ImageVector, title: String, sub: String, shape: Shape, onClick: () -> Unit, trailing: @Composable () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val source = remember { MutableInteractionSource() }
     Row(
-        Modifier.fillMaxWidth().height(68.dp).clip(shape).background(scheme.surfaceContainer).padding(start = 16.dp, end = 8.dp),
+        Modifier.fillMaxWidth().height(68.dp).pressScale(source, 0.98f).clip(shape).background(scheme.surfaceContainer).padding(start = 16.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         IconBadge(icon)
-        Column(Modifier.weight(1f).fillMaxHeight().clickable(onClickLabel = "Open $title", onClick = onClick), verticalArrangement = Arrangement.Center) {
+        Column(
+            Modifier.weight(1f).fillMaxHeight().clickable(source, LocalIndication.current, onClickLabel = "Open $title", onClick = onClick),
+            verticalArrangement = Arrangement.Center,
+        ) {
             Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            AnimatedContent(
+                sub, label = "rowSub",
+                transitionSpec = { (slideInVertically(tween(240)) { it / 2 } + fadeIn(tween(200))) togetherWith (slideOutVertically(tween(180)) { -it / 2 } + fadeOut(tween(120))) },
+            ) { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         trailing()
     }
@@ -651,7 +685,11 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
     ) {
         TopBar("Settings", onBack)
 
-        if (running) {
+        AnimatedVisibility(
+            running,
+            enter = expandVertically(spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)) + fadeIn(tween(250)),
+            exit = shrinkVertically(tween(220)) + fadeOut(tween(150)),
+        ) {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(scheme.tertiaryContainer).padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -668,7 +706,7 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
         }
 
         // network: name on top, password bar below, edit opens the sheet
-        Column(
+        Reveal(0) { Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(scheme.primaryContainer).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -691,18 +729,24 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
             ) {
                 Text("Password", style = MaterialTheme.typography.labelMedium, color = scheme.onPrimaryContainer)
                 Spacer(Modifier.width(12.dp))
-                Text(
-                    if (showPass) cfg.hotspotPass else "•".repeat(cfg.hotspotPass.length.coerceIn(1, 12)),
-                    Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = scheme.onPrimaryContainer,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                AnimatedContent(
+                    showPass, Modifier.weight(1f), label = "pass",
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                ) { visible ->
+                    Text(
+                        if (visible) cfg.hotspotPass else "•".repeat(cfg.hotspotPass.length.coerceIn(1, 12)),
+                        style = MaterialTheme.typography.bodyMedium, color = scheme.onPrimaryContainer,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 IconButton({ showPass = !showPass }) {
                     Icon(if (showPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (showPass) "Hide password" else "Show password", Modifier.size(20.dp))
                 }
                 IconButton({ clipboard.setText(AnnotatedString(cfg.hotspotPass)) }) { Icon(Icons.Rounded.ContentCopy, "Copy password", Modifier.size(20.dp)) }
             }
-        }
+        } }
 
+        Reveal(1) { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingsLabel("Sharing")
         SurfaceCard {
             Spacer(Modifier.height(4.dp))
@@ -715,8 +759,9 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
             ToggleRow(Icons.Rounded.Shield, "Block ads and trackers", "Known ad domains get no answer, for every device. Needs Root mode.", cfg.adblock, !running, dim = !cfg.root) { update(cfg.copy(adblock = it)) }
             Spacer(Modifier.height(4.dp))
         }
+        } }
 
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Reveal(2) { Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             SheetRow(
                 Icons.Rounded.Dns, "SOCKS5 proxy", if (cfg.proxy) "On · port ${cfg.port}" else "Off",
                 RoundedCornerShape(24.dp, 24.dp, 6.dp, 6.dp), { sheet = SettingsSheet.Proxy },
@@ -728,9 +773,9 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
                 Icons.Rounded.Terminal, "Activity log", if (log.isEmpty()) "No activity yet" else log.last(),
                 RoundedCornerShape(6.dp, 6.dp, 24.dp, 24.dp), { sheet = SettingsSheet.Log },
             ) { Icon(Icons.Rounded.ChevronRight, null, Modifier.padding(end = 10.dp), tint = scheme.onSurfaceVariant) }
-        }
+        } }
 
-        if (!running) {
+        AnimatedVisibility(!running, enter = expandVertically() + fadeIn(tween(250)), exit = shrinkVertically() + fadeOut(tween(150))) {
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Info, null, Modifier.size(14.dp), tint = scheme.onSurfaceVariant)
                 Spacer(Modifier.width(8.dp))
@@ -743,7 +788,7 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
     if (which != null) {
         ModalBottomSheet(onDismissRequest = { sheet = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(
-                Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 20.dp).padding(bottom = 16.dp),
+                Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 20.dp).padding(bottom = 16.dp).animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 when (which) {
@@ -779,7 +824,7 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
                             Switch(cfg.proxy, { update(cfg.copy(proxy = it)) }, enabled = !running)
                         }
                         Text("For the Windows app or per-app setups", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                        if (cfg.proxy) {
+                        AnimatedVisibility(cfg.proxy, enter = expandVertically() + fadeIn(tween(250)), exit = shrinkVertically() + fadeOut(tween(150))) { Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             SettingsField(
                                 if (cfg.port == 0) "" else cfg.port.toString(),
                                 { update(cfg.copy(port = it.filter(Char::isDigit).take(5).toIntOrNull() ?: 0)) }, "Port", !running,
@@ -790,7 +835,7 @@ private fun SettingsScreen(cfg: Config, update: (Config) -> Unit, onBack: () -> 
                                 InfoChip(Icons.Rounded.Person, Config.HOTSPOT_USER)
                                 InfoChip(Icons.Rounded.Key, "Wi-Fi password")
                             }
-                        }
+                        } }
                     }
                     SettingsSheet.Log -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
